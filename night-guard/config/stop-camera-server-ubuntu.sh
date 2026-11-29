@@ -2,8 +2,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-server="$root/python/night_guard_server.py"
-unit=night-guard-server.service
+server="$root/python/night_guard_camera_server.py"
+unit=night_guard_camera_server.service
 if [[ ! -f $server ]]; then
     echo "Night Guard server source is missing: $server" >&2
     exit 1

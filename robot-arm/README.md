@@ -1,0 +1,11 @@
+# Robotic Arm Control
+
+A Windows desktop simulator and a headless Raspberry Pi server for a five-axis arm with a two-jaw gripper. The client starts offline. The server defaults to mock mode and reports measured positions as unavailable.
+
+- [Windows installation and controls](README_CLIENT.md)
+- [Shared Python library and configuration](README_LIBRARY.md)
+- [Ubuntu server and commissioning](README_SERVER.md)
+- [Verification](VERIFICATION.md)
+- [Visual reference](md/docs/gui-reference.png)
+
+The applications share [motor configuration](config/motor_config.json) and an authenticated version-1 WebSocket protocol. M1–M5 use degrees. M6 uses percent open. The supplied model and calibration values describe the simulation.

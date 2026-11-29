@@ -2,7 +2,9 @@
 import argparse
 import logging
 import platform
+import select
 import signal
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -106,6 +108,18 @@ class Camera:
                     ('connected' if self.connected else 'offline')}
 
 
+def configure_stream_socket(connection):
+    """Bound writes and probe idle TCP streams for unreachable clients."""
+    connection.settimeout(5)
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    if platform.system() == 'Windows':
+        connection.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 10000, 2000))
+    elif platform.system() == 'Linux':
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 10)
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2)
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+
+
 def handler_for(cameras, stop):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -122,25 +136,30 @@ def handler_for(cameras, stop):
             if camera is None or not camera.enabled:
                 self.send_error(404, 'Camera not configured')
                 return
-            self.connection.settimeout(5)
-            self.send_response(200)
-            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
-            sequence = -1
             try:
+                configure_stream_socket(self.connection)
+                self.send_response(200)
+                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                sequence = -1
                 while not stop.is_set():
+                    readable, _, _ = select.select([self.connection], [], [], 0)
+                    if readable and not self.connection.recv(1, socket.MSG_PEEK):
+                        break
                     with camera.condition:
                         camera.condition.wait_for(lambda: stop.is_set() or
                                                   (camera.frame is not None and camera.sequence != sequence), 1)
+                        if stop.is_set():
+                            break
                         if camera.frame is None or camera.sequence == sequence:
                             continue
                         frame, sequence = camera.frame, camera.sequence
                     self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ' +
                                      str(len(frame)).encode() + b'\r\n\r\n' + frame + b'\r\n')
                     self.wfile.flush()
-            except (OSError, TimeoutError):
-                pass
+            except OSError as exc:
+                logging.debug('Stream connection ended for %s: %s', self.path, exc)
 
         def log_message(self, fmt, *args):
             logging.debug(fmt, *args)

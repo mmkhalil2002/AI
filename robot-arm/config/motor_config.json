@@ -1,0 +1,17 @@
+{
+  "model": "approximate-arm-v1",
+  "calibration": "simulation-v1",
+  "hardware_validated": false,
+  "safe_state": null,
+  "address": 64,
+  "frequency": 50,
+  "jaw_travel_m": 0.035,
+  "motors": {
+    "M1": {"label":"Base Rotation","axis":[0,0,1],"min":-105,"max":105,"home":0,"zero":0,"direction":1,"speed":75,"acceleration":180,"channel":0,"pwm_us":null},
+    "M2": {"label":"Shoulder","axis":[0,1,0],"min":-55,"max":65,"home":35,"zero":0,"direction":1,"speed":45,"acceleration":115,"channel":1,"pwm_us":null},
+    "M3": {"label":"Elbow","axis":[0,1,0],"min":-110,"max":15,"home":-85,"zero":0,"direction":1,"speed":55,"acceleration":135,"channel":2,"pwm_us":null},
+    "M4": {"label":"Wrist Vertical","axis":[0,1,0],"min":-70,"max":80,"home":-45,"zero":0,"direction":1,"speed":65,"acceleration":160,"channel":3,"pwm_us":null},
+    "M5": {"label":"Wrist Rotation","axis":[0,0,1],"min":-150,"max":150,"home":0,"zero":0,"direction":1,"speed":85,"acceleration":200,"channel":4,"pwm_us":null},
+    "M6": {"label":"Gripper","axis":[1,0,0],"min":0,"max":100,"home":75,"zero":0,"direction":1,"speed":85,"acceleration":200,"channel":5,"pwm_us":null}
+  }
+}

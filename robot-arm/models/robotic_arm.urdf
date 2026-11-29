@@ -1,0 +1,1354 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="approximate_assembly_arm">
+  <material name="grip_pad">
+    <color rgba=".18 .20 .22 1" />
+  </material>
+  <material name="silver">
+    <color rgba=".72 .74 .77 1" />
+  </material>
+  <material name="housing">
+    <color rgba=".054 .063 .077 1" />
+  </material>
+  <material name="plate">
+    <color rgba=".115 .135 .16 1" />
+  </material>
+  <material name="black">
+    <color rgba=".11 .12 .14 1" />
+  </material>
+  <material name="steel">
+    <color rgba=".48 .51 .56 1" />
+  </material>
+  <material name="gold">
+    <color rgba=".78 .48 .10 1" />
+  </material>
+  <material name="white">
+    <color rgba=".92 .92 .88 1" />
+  </material>
+  <material name="red">
+    <color rgba=".80 .06 .04 1" />
+  </material>
+  <material name="yellow">
+    <color rgba=".95 .72 .04 1" />
+  </material>
+  <link name="base">
+    <inertial>
+      <mass value="2" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 .009" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.133" length="0.015" />
+      </geometry>
+      <material name="black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.102" length="0.044" />
+      </geometry>
+      <material name="black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .060" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.132" length="0.01" />
+      </geometry>
+      <material name="black" />
+    </visual>
+    <visual>
+      <origin xyz="0.111 0 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.111 0 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.07849 0.07849 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.07849 0.07849 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.111 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.111 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="-0.07849 0.07849 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.07849 0.07849 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="-0.111 0 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.111 0 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="-0.07849 -0.07849 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.07849 -0.07849 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.111 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.111 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.07849 -0.07849 .035" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.006" length="0.045" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.07849 -0.07849 .066" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.008" length="0.006" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 .033" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.13" length="0.062" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="turret">
+    <inertial>
+      <mass value="0.5" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 .015" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.081" length="0.026" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .059" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".079 .066 .069" />
+      </geometry>
+      <material name="black" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 .058" rpy="0 0 0" />
+      <geometry>
+        <box size="0.1 0.1 0.075" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 -0.037 0.055" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".084 .008 .074" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.027 -0.043 0.034" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.027 -0.043 0.034" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.037 0.055" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".084 .008 .074" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.027 0.043 0.034" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.027 0.043 0.034" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+  </link>
+  <link name="upper">
+    <inertial>
+      <mass value="0.65" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0 0.1175" rpy="0 0 0" />
+      <geometry>
+        <box size="0.064 0.064 0.211" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 -0.035 0.1175" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".059 .008 0.210" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 -0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.04 0.183" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 -0.04 0.183" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.039 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.043" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.045 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.03913" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.049 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012469999999999998" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.053 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0055899999999999995" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.03139 -0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.0157 -0.048 0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01569 -0.048 0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03139 -0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0157 -0.048 -0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.0157 -0.048 -0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.035 0.1175" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".059 .008 0.210" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.04 0.183" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 0.04 0.183" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.039 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.043" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.045 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.03913" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.049 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012469999999999998" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.053 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0055899999999999995" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.03139 0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.0157 0.048 0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01569 0.048 0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03139 0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0157 0.048 -0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.0157 0.048 -0.02718" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1269" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".050 .060 0.132" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0.026 0 0.13629999999999998" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".004 .046 0.082" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.041 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.041 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.041 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.041 0.12105" rpy="0 0.11694 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.07157" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.041 0.17625" rpy="0 -0.11766 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04559" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.041 0.2097" rpy="0 0.35073 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02919" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.0455 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.0455 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.0455 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.0455 0.12105" rpy="0 0.11694 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.07157" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.0455 0.17625" rpy="0 -0.11766 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04559" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.0455 0.2097" rpy="0 0.35073 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02919" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.05 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.05 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.05 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.05 0.12105" rpy="0 0.11694 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.07157" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.05 0.17625" rpy="0 -0.11766 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04559" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.05 0.2097" rpy="0 0.35073 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02919" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+  </link>
+  <link name="forearm">
+    <inertial>
+      <mass value="0.5" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0 0.1095" rpy="0 0 0" />
+      <geometry>
+        <box size="0.064 0.064 0.195" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 -0.035 0.1095" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".059 .008 0.194" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 -0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.04 0.167" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 -0.04 0.167" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.039 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.039" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.045 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.03549" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.049 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.011309999999999999" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.053 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.00507" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.02847 -0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01424 -0.048 0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01423 -0.048 0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.02847 -0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01424 -0.048 -0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01424 -0.048 -0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.035 0.1095" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".059 .008 0.194" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 0.04 0.056" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.04 0.167" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.022 0.04 0.167" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0033" length="0.003" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.039 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.039" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.045 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.03549" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.049 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.011309999999999999" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.053 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.00507" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.02847 0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01424 0.048 0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01423 0.048 0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.02847 0.048 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01424 0.048 -0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01424 0.048 -0.02466" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.11826" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".050 .060 0.123" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0.026 0 0.12702" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".004 .046 0.077" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.041 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.041 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.041 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.041 0.11577" rpy="0 0.13815 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.06109" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.041 0.16425" rpy="0 -0.12617 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04274" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.041 0.19498" rpy="0 0.38768 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02681" />
+      </geometry>
+      <material name="red" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.0455 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.0455 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.0455 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.0455 0.11577" rpy="0 0.13815 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.06109" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.0455 0.16425" rpy="0 -0.12617 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04274" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.0455 0.19498" rpy="0 0.38768 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02681" />
+      </geometry>
+      <material name="yellow" />
+    </visual>
+    <visual>
+      <origin xyz="-0.041 -0.05 0.02" rpy="0 -0.78540 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02846" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0495 -0.05 0.0435" rpy="0 0.03447 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03202" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0415 -0.05 0.0725" rpy="0 0.47735 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.03565" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.03 -0.05 0.11577" rpy="0 0.13815 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.06109" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0285 -0.05 0.16425" rpy="0 -0.12617 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.04274" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="-0.0265 -0.05 0.19498" rpy="0 0.38768 0" />
+      <geometry>
+        <cylinder radius="0.0021" length="0.02681" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+  </link>
+  <link name="wrist">
+    <inertial>
+      <mass value="0.24" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 .032" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".059 .060 .072" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 .039 .028" rpy="1.5708 0 0" />
+      <geometry>
+        <cylinder radius=".024" length="0.009" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 .038" rpy="0 0 0" />
+      <geometry>
+        <box size="0.071 0.071 0.068" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 -0.037 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.032" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.043 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.02912" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.047 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.00928" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.051 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0041600000000000005" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.02336 -0.046 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01168 -0.046 0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01168 -0.046 0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.02336 -0.046 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01168 -0.046 -0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01168 -0.046 -0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.037 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.032" length="0.012" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.043 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.02912" length="0.004" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.047 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.00928" length="0.006" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0.051 0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0041600000000000005" length="0.004" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0.02336 0.046 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01168 0.046 0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01168 0.046 0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.02336 0.046 0.0" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="-0.01168 0.046 -0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0.01168 0.046 -0.02023" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.0026" length="0.0035" />
+      </geometry>
+      <material name="gold" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.064" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.034" length="0.01" />
+      </geometry>
+      <material name="plate" />
+    </visual>
+  </link>
+  <link name="gripper">
+    <inertial>
+      <mass value="0.19" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 .007" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.035" length="0.02" />
+      </geometry>
+      <material name="steel" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .028" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale="0.098 0.06 0.026" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 .028" rpy="0 0 0" />
+      <geometry>
+        <box size="0.095 0.059 0.024" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.033 -0.021 0.043" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.033 0.021 0.043" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.033 -0.021 0.043" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.033 0.021 0.043" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.004" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+  </link>
+  <link name="left_jaw">
+    <inertial>
+      <mass value="0.055" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.008 0 .055" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".017 .022 .073" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .064" rpy="0 0 0" />
+      <geometry>
+        <box size=".004 .022 .038" />
+      </geometry>
+      <material name="grip_pad" />
+    </visual>
+    <collision>
+      <origin xyz="-0.008 0 .047" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.026 0.085" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.008 -0.014 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012" length="0.007" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="-0.008 -0.0189 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.005" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="-0.008 0.014 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012" length="0.007" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="-0.008 0.0189 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.005" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+  </link>
+  <link name="right_jaw">
+    <inertial>
+      <mass value="0.055" />
+      <inertia ixx=".001" ixy="0" ixz="0" iyy=".001" iyz="0" izz=".001" />
+    </inertial>
+    <visual>
+      <origin xyz="0.008 0 .055" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/beveled_plate.stl" scale=".017 .022 .073" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 .064" rpy="0 0 0" />
+      <geometry>
+        <box size=".004 .022 .038" />
+      </geometry>
+      <material name="grip_pad" />
+    </visual>
+    <collision>
+      <origin xyz="0.008 0 .047" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.026 0.085" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.008 -0.014 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012" length="0.007" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="0.008 -0.0189 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.005" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <visual>
+      <origin xyz="0.008 0.014 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.012" length="0.007" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <visual>
+      <origin xyz="0.008 0.0189 0.015" rpy="1.570796 0 0" />
+      <geometry>
+        <cylinder radius="0.005" length="0.004" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+  </link>
+  <joint name="M1" type="revolute">
+    <parent link="base" />
+    <child link="turret" />
+    <origin xyz="0 0 .068" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.832596" upper="1.832596" effort="45" velocity="1.31" />
+  </joint>
+  <joint name="M2" type="revolute">
+    <parent link="turret" />
+    <child link="upper" />
+    <origin xyz="0 0 .094" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.959932" upper="1.134465" effort="45" velocity="0.79" />
+  </joint>
+  <joint name="M3" type="revolute">
+    <parent link="upper" />
+    <child link="forearm" />
+    <origin xyz="0 0 .235" />
+    <axis xyz="0 1 0" />
+    <limit lower="-1.919863" upper="0.2618" effort="45" velocity="0.96" />
+  </joint>
+  <joint name="M4" type="revolute">
+    <parent link="forearm" />
+    <child link="wrist" />
+    <origin xyz="0 0 .219" />
+    <axis xyz="0 1 0" />
+    <limit lower="-1.221731" upper="1.396264" effort="45" velocity="1.14" />
+  </joint>
+  <joint name="M5" type="revolute">
+    <parent link="wrist" />
+    <child link="gripper" />
+    <origin xyz="0 0 .075" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.617994" upper="2.617994" effort="45" velocity="1.49" />
+  </joint>
+  <joint name="M6" type="prismatic">
+    <parent link="gripper" />
+    <child link="left_jaw" />
+    <origin xyz="-.01 0 .041" />
+    <axis xyz="-1 0 0" />
+    <limit lower="0" upper="0.035" effort="45" velocity="0.03" />
+  </joint>
+  <joint name="M6_mirror" type="prismatic">
+    <parent link="gripper" />
+    <child link="right_jaw" />
+    <origin xyz=".01 0 .041" />
+    <axis xyz="1 0 0" />
+    <limit lower="0" upper="0.035" effort="45" velocity="0.03" />
+  </joint>
+</robot>

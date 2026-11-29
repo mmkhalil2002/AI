@@ -121,8 +121,8 @@ def linux_cameras():
         hardware = (sys_node / "device").resolve()
         usb_device = next((parent for parent in (hardware, *hardware.parents)
                            if (parent / "idVendor").is_file()), None)
-        identity = usb_device or (hardware if hardware.is_dir() else node)
-        if identity in capture_nodes:
+        # Platform codecs and image processors can advertise capture formats too.
+        if usb_device is None or usb_device in capture_nodes:
             continue
         device = str(links.get(node, node))
         try:
@@ -133,8 +133,8 @@ def linux_cameras():
             name = (sys_node / "name").read_text(encoding="utf-8", errors="replace")
         except OSError:
             name = ""
-        capture_nodes[identity] = (device, usb_device is not None and not is_integrated(name))
-    external = [device for device, usb in capture_nodes.values() if usb]
+        capture_nodes[usb_device] = (device, not is_integrated(name))
+    external = [device for device, is_external in capture_nodes.values() if is_external]
     return sorted(external or [device for device, _ in capture_nodes.values()])
 
 

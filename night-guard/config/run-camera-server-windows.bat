@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "APP=%~dp0..\python\night_guard_server.py"
+set "APP=%~dp0..\python\night_guard_camera_server.py"
 py.exe -3.12 -c "import sys" >nul 2>&1
 if not errorlevel 1 goto launcher
 

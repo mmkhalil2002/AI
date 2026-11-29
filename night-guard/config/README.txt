@@ -46,11 +46,11 @@ Both clients and the Windows server start when you run their launchers.
 The Ubuntu server launcher starts its service and enables it at every boot.
 Run that launcher as the account that installed the server packages.
 
-  journalctl -u night-guard-server.service
+  journalctl -u night_guard_camera_server.service
   bash config/debug-server-ubuntu.sh
   bash config/stop-server-ubuntu.sh
   bash config/restart-server-ubuntu.sh
-  sudo systemctl disable --now night-guard-server.service
+  sudo systemctl disable --now night_guard_camera_server.service
 
 If you enabled the Ubuntu client with the earlier launcher, turn off the
 old sign-in service once as the desktop user:
@@ -91,7 +91,7 @@ Ubuntu, run as the account that set up the app. The scripts use sudo as needed.
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\config\uninit-server-windows.ps1
 
 Each script removes its role's firewall rules. The Ubuntu server script also
-stops and disables night-guard-server.service, removes its unit file, and
+stops and disables night_guard_camera_server.service, removes its unit file, and
 reloads systemd. The Ubuntu client script also removes the earlier user
 service if installed. Project files, .env settings, and shared Python and
 system packages are preserved.

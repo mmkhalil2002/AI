@@ -19,7 +19,7 @@ project_root/
 │   ├── run-client-windows.bat
 │   └── run-server-windows.bat
 └── python/
-    ├── night_guard_server.py        # Cross-platform server
+    ├── night_guard_camera_server.py        # Cross-platform server
     ├── night_guard_client.py           # Windows GUI client
     ├── server.env             # Server-only configuration
     └── client.env             # Windows GUI-only configuration
@@ -58,14 +58,14 @@ CONTROL_PANEL_WIDTH=200
 ```
 `SERVER_URL` is an example LAN address, **not** a known current address. The user must configure it to the reachable server IP. For remote LAN use, change `SERVER_HOST` to the server's LAN interface or `0.0.0.0` and restrict firewall access to trusted devices. Do not expose streams to the public internet.
 
-## Video server: python/night_guard_server.py
+## Video server: python/night_guard_camera_server.py
 When `WIDTH=0` and `HEIGHT=0` (also the defaults when omitted), query all enabled cameras using Linux `v4l2-ctl --list-formats-ext` and choose the lowest resolution supported by every enabled camera. Choose the smallest pixel area, breaking ties by width then height. Include discrete sizes and continuous/stepwise ranges; do not combine incompatible width/height pairs. Apply the selected dimensions to all camera workers, choosing an advertised pixel format for each camera. Report the selected dimensions at startup. Fail startup with an actionable message if any enabled camera cannot be queried, no common resolution exists, or v4l-utils is missing. Disabled cameras must not be queried. Automatic selection is Linux-only; Windows servers must configure positive dimensions. If both dimensions are positive, request those exact dimensions for every camera without automatic mode discovery. Reject a mix of zero and positive values. Verify captured frame dimensions and mark a camera offline/retry if it delivers a different resolution; do not resize frames to hide unsupported capture settings. Client panel dimensions are independent.
 1. Run on Ubuntu 24.04 and Windows 11, using the appropriate OpenCV capture backend (V4L2 on Linux, DirectShow or supported alternative on Windows).
 2. Run one capture worker per enabled camera; a failed camera must not block the others. Continuously keep the latest JPEG-encoded frame in memory only.
 3. Provide HTTP MJPEG endpoints `GET /stream/front`, `/stream/back`, `/stream/left`, `/stream/right` and `GET /status` with enabled/connected/offline state for all four positions. Status responses must distinguish disabled cameras from disconnected ones.
 4. Stream frames in real time to the GUI with reasonable latency and bounded memory use; drop stale frames rather than accumulate queues. Retry disconnected cameras periodically.
 5. No snapshot endpoints, files, recording, or disk output. Shut down camera handles and workers cleanly.
-6. Keep compatibility with `python night_guard_server.py -v 2 -p 14095 -c 14098`; `-p` overrides `SERVER_PORT`, `-c` refers to reserved `CONTROL_PORT`, and `-v` controls logging verbosity. Explain that control port is not listening yet.
+6. Keep compatibility with `python night_guard_camera_server.py -v 2 -p 14095 -c 14098`; `-p` overrides `SERVER_PORT`, `-c` refers to reserved `CONTROL_PORT`, and `-v` controls logging verbosity. Explain that control port is not listening yet.
 7. Read only `python/server.env`, with meaningful validation and error messages. Default to localhost binding for safety.
 
 ## Windows GUI: python/night_guard_client.py

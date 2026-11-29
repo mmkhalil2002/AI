@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'python'))
 import cv2
 import numpy as np
 import requests
-import night_guard_server as server
+import night_guard_camera_server as server
 from camera_modes import configure_resolution, Mode
 
 
