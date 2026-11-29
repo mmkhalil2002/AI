@@ -1,13 +1,12 @@
 # Windows 11 client
 
-From the project root in PowerShell:
+From any working directory in PowerShell, launch the client with:
 
 ```powershell
-.\config\init-client-windows.bat
-.\config\run-client-windows.bat
+& 'C:\path\to\robot-arm\config\run-client-windows.bat'
 ```
 
-Setup installs `requirements-client.txt` into `%LOCALAPPDATA%\robot-arm\client-env`. Set `ARM_CLIENT_ENV` to choose a different location or `ARM_PYTHON` to use a specific Python executable for setup. The pinned PyBullet release is distributed as source for Windows. Install the Visual Studio C++ build tools if pip needs to compile it. [PyBullet release files](https://pypi.org/project/pybullet/3.2.7/#files).
+The run script initializes the environment on first launch. To set it up without launching the app, run `config\init-client-windows.bat` from any directory. It selects Python 3.11 or 3.12 and installs `requirements-client.txt` under `%LOCALAPPDATA%\robot-arm\client-env-py311` or `client-env-py312`. Set `ARM_CLIENT_ENV` to choose a different environment path, or set `ARM_PYTHON` (or pass its executable path as the init script's first argument) to select Python. The pinned PyBullet release is distributed as source for Windows. Install Visual Studio C++ Build Tools if pip must compile it. [PyBullet release files](https://pypi.org/project/pybullet/3.2.7/#files).
 
 The app starts in **Simulator Only**. Drag the viewport to orbit, use the wheel to zoom, or pick a camera tool. Use the sliders, numeric inputs and individual reset controls to set targets. The Motor Angles panel displays target and simulated angles. The embedded PyBullet model follows the arm pictured in the wiring diagrams and uses approximate dimensions.
 
