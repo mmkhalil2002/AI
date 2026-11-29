@@ -97,16 +97,16 @@ BUTTON_HELP = {
     "Save Recording": "Stop recording and choose where to save the motion file.",
     "Replay": "Load a saved motion recording. Press Run to play it.",
     "Help": "Show camera, scene objects, and robot connection instructions.",
+    "Exit": "Close the robotic arm client.",
     "Orbit": "Drag the viewport to rotate the camera around the arm.",
     "Pan": "Drag the floor and robot together left, right, up, or down in the viewport.",
-    "Zoom": "Drag vertically to zoom. You can also use the mouse wheel.",
+    "Zoom in": "Move the camera closer.",
+    "Zoom out": "Move the camera farther away.",
     "Front": "View the arm from the front.",
     "Side": "View the arm from the side.",
     "Top": "View the arm from above.",
     "Reset": "Restore the default camera view.",
     "Joints": "Show or hide motor labels on the 3D arm.",
-    "Simulator Only": "Use the simulator without sending motor targets to the robot.",
-    "Simulator + Robot": "Enable synchronized mode. Arm the robot separately before sending targets.",
     "Connect": "Connect to the robot server using the host and port shown.",
     "Disconnect": "Close the server connection and stop sending motor targets.",
     "Home": "Move the arm toward its configured home position.",
@@ -122,7 +122,8 @@ BUTTON_HELP = {
 VIEWPORT_SYMBOLS = {
     "Orbit": "⟳",
     "Pan": "✥",
-    "Zoom": "🔍",
+    "Zoom in": "",
+    "Zoom out": "",
     "Front": "▣",
     "Side": "◧",
     "Top": "⬒",
@@ -149,6 +150,45 @@ def button(layout, label, callback, role="", *, description=None):
     widget.clicked.connect(lambda checked=False: callback())
     layout.addWidget(widget)
     return widget
+
+
+class TouchSlider(Qt.QSlider):
+    def __init__(self):
+        super().__init__(QtCore.Qt.Orientation.Horizontal)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_AcceptTouchEvents)
+        self.setMinimumHeight(28)
+        self.touch_id = None
+
+    def event(self, event):
+        kind = event.type()
+        touch = QtCore.QEvent.Type
+        if kind not in (touch.TouchBegin, touch.TouchUpdate, touch.TouchEnd, touch.TouchCancel):
+            return super().event(event)
+        if kind == touch.TouchBegin:
+            self.touch_id = event.point(0).id()
+        for point in event.points():
+            if point.id() == self.touch_id:
+                self.set_touch_position(point.position().x())
+                if point.state() == QtGui.QEventPoint.State.Released:
+                    self.touch_id = None
+                break
+        if kind in (touch.TouchEnd, touch.TouchCancel):
+            self.touch_id = None
+        event.accept()
+        return True
+
+    def set_touch_position(self, x):
+        option = Qt.QStyleOptionSlider()
+        self.initStyleOption(option)
+        style = self.style()
+        control = Qt.QStyle.ComplexControl.CC_Slider
+        groove = style.subControlRect(control, option, Qt.QStyle.SubControl.SC_SliderGroove, self)
+        handle = style.subControlRect(control, option, Qt.QStyle.SubControl.SC_SliderHandle, self)
+        span = groove.width() - handle.width()
+        if span > 0:
+            position = round(x - groove.left() - (handle.width() - 1) / 2)
+            self.setValue(Qt.QStyle.sliderValueFromPosition(
+                self.minimum(), self.maximum(), position, span, option.upsideDown))
 
 
 class Viewport(Qt.QLabel):
@@ -178,7 +218,8 @@ class Viewport(Qt.QLabel):
 
     def reset(self):
         self.target = [-.08, -.07, .36]
-        self.distance, self.yaw, self.pitch = 1.25, 24, -20
+        self.distance = 1.25
+        self.action("Front")
 
     def action(self, name):
         if name == "Reset":
@@ -277,8 +318,6 @@ class Viewport(Qt.QLabel):
                     value + scale * (-delta.x() * horizontal + delta.y() * vertical)
                     for value, horizontal, vertical in zip(self.target, right, up)
                 ]
-        else:
-            self.zoom(-delta.y() / 20)
 
     def mouseReleaseEvent(self, event):
         self.drag = None
@@ -315,23 +354,25 @@ class Window(Qt.QMainWindow):
         bar.addWidget(title)
         self.sim_nav = button(bar, "Simulator", lambda: self.mode(False))
         self.real_nav = button(bar, "Real Robot", lambda: self.mode(True))
+        self.sim_nav.setCheckable(True)
+        self.real_nav.setCheckable(True)
         button(bar, "Settings", self.show_settings)
         self.record_button = button(bar, "Record", self.record, "record")
         button(bar, "Replay", self.load)
         button(bar, "Help", self.help)
         bar.addStretch()
+        button(bar, "Exit", self.close)
         outer.addWidget(header)
         split = Qt.QSplitter()
         outer.addWidget(split, 1)
         scroll = Qt.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMinimumWidth(460)
+        scroll.setMinimumWidth(380)
         sidebar = Qt.QWidget()
         self.controls = Qt.QVBoxLayout(sidebar)
         scroll.setWidget(sidebar)
         split.addWidget(scroll)
         self.connection()
-        self.operating()
         self.viewport = Viewport()
         self.viewport_controls()
         self.motors()
@@ -344,11 +385,15 @@ class Window(Qt.QMainWindow):
         stage_layout.addLayout(tools)
         stage_layout.addWidget(self.viewport, 1)
         camera_modes = Qt.QButtonGroup(self)
-        for name in ("Orbit", "Pan", "Zoom"):
+        for name in ("Orbit", "Pan"):
             control = button(tools, name, lambda name=name: self.viewport.action(name))
             control.setCheckable(True)
             camera_modes.addButton(control)
             control.setChecked(name == "Orbit")
+        for name, step in (("Zoom in", 1), ("Zoom out", -1)):
+            control = button(tools, name, lambda step=step: self.viewport.zoom(step))
+            control.setIcon(self.zoom_icon(step > 0))
+            control.setIconSize(QtCore.QSize(22, 22))
         for name in ("Front", "Side", "Top", "Reset"):
             button(tools, name, lambda name=name: self.viewport.action(name))
         joint_labels = button(tools, "Joints", lambda: setattr(self.viewport, "show_joints", joint_labels.isChecked()))
@@ -356,7 +401,7 @@ class Window(Qt.QMainWindow):
         joint_labels.setChecked(True)
         tools.addStretch()
         split.addWidget(stage)
-        split.setSizes([470, 920])
+        split.setSizes([400, 990])
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         self.toolbar(outer)
@@ -370,14 +415,6 @@ class Window(Qt.QMainWindow):
         group = Qt.QGroupBox(title)
         self.controls.addWidget(group)
         return Qt.QVBoxLayout(group)
-
-    def operating(self):
-        row = Qt.QHBoxLayout()
-        self.group("Operating Mode").addLayout(row)
-        self.mode_buttons = [button(row, "Simulator Only", lambda: self.mode(False)),
-                             button(row, "Simulator + Robot", lambda: self.mode(True))]
-        for widget in [*self.mode_buttons, self.sim_nav, self.real_nav]:
-            widget.setCheckable(True)
 
     def viewport_controls(self):
         layout = self.group("Viewport")
@@ -397,8 +434,19 @@ class Window(Qt.QMainWindow):
         floor_label.setBuddy(floor_menu)
         floor_menu.addItems(list(FLOOR_COLORS))
         floor_menu.currentTextChanged.connect(self.set_floor_color)
-        layout.addWidget(floor_label)
-        layout.addWidget(floor_menu)
+        size_label = Qt.QLabel("Square size")
+        size_menu = Qt.QComboBox()
+        size_menu.setAccessibleName("Checkerboard square size")
+        size_label.setBuddy(size_menu)
+        for percent in range(100, 0, -10):
+            size_menu.addItem(f"{percent}%", percent)
+        size_menu.currentIndexChanged.connect(lambda index: self.set_floor_square_size(size_menu.itemData(index)))
+        floor_options = Qt.QGridLayout()
+        floor_options.addWidget(floor_label, 0, 0)
+        floor_options.addWidget(size_label, 0, 1)
+        floor_options.addWidget(floor_menu, 1, 0)
+        floor_options.addWidget(size_menu, 1, 1)
+        layout.addLayout(floor_options)
         checkerboard = Qt.QCheckBox("Checkerboard floor")
         checkerboard.toggled.connect(self.set_floor_checkerboard)
         layout.addWidget(checkerboard)
@@ -411,8 +459,15 @@ class Window(Qt.QMainWindow):
         self.sim.set_floor_checkerboard(enabled)
         self.viewport.last_frame_key = None
 
+    def set_floor_square_size(self, percent):
+        self.sim.set_floor_square_size(percent)
+        self.viewport.last_frame_key = None
+
     def motors(self):
         layout = self.group("Motor Controls (6)")
+        grid = Qt.QGridLayout()
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
         self.inputs = {}
         motions = {
             "M1": "↔  Left / right",
@@ -422,14 +477,11 @@ class Window(Qt.QMainWindow):
             "M5": "↷ CW / CCW ↶",
             "M6": "Close / open",
         }
-        for name, config in self.config["motors"].items():
-            row = Qt.QHBoxLayout()
-            layout.addLayout(row)
+        for row, (name, config) in enumerate(self.config["motors"].items()):
             label = Qt.QLabel(config["label"])
             label.setObjectName("motorLabel")
-            label.setMinimumWidth(175)
-            row.addWidget(label)
-            slider = Qt.QSlider(QtCore.Qt.Orientation.Horizontal)
+            grid.addWidget(label, row, 0)
+            slider = TouchSlider()
             slider.setRange(round(config["min"]*10), round(config["max"]*10))
             unit = "% open" if name == "M6" else "°"
             detail = f"{config['label']} in " + ("percent open." if name == "M6" else "degrees.")
@@ -445,19 +497,22 @@ class Window(Qt.QMainWindow):
             motion.setStyleSheet("color: #385777; font-size: 11px; font-weight: 600;")
             motion.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             slider_column.addWidget(motion)
-            row.addLayout(slider_column, 1)
+            grid.addLayout(slider_column, row, 1)
             spin = Qt.QDoubleSpinBox()
             spin.setDecimals(1)
             spin.setRange(config["min"], config["max"])
             spin.setSuffix(" %" if name == "M6" else "°")
+            spin.setButtonSymbols(Qt.QAbstractSpinBox.ButtonSymbols.NoButtons)
             spin.setKeyboardTracking(False)
-            row.addWidget(spin)
+            grid.addWidget(spin, row, 2)
             slider.valueChanged.connect(lambda value, spin=spin: spin.setValue(value/10))
             spin.valueChanged.connect(lambda value, name=name: self.set_motor(name, value))
             self.inputs[name] = slider, spin
             self.set_motor(name, self.goal[name])
-            button(row, "↺", lambda name=name, value=config["home"]: self.set_motor(name, value),
+            reset_column = Qt.QVBoxLayout()
+            button(reset_column, "↺", lambda name=name, value=config["home"]: self.set_motor(name, value),
                    description=f"Return {name} {config['label']} to its configured home value.")
+            grid.addLayout(reset_column, row, 3)
 
     def set_motor(self, name, value):
         self.goal[name] = value
@@ -480,6 +535,25 @@ class Window(Qt.QMainWindow):
             check.toggled.connect(lambda checked, name=name: self.toggle_object(name, checked))
             shape_row.addWidget(check)
             self.checks[name] = check
+
+    @staticmethod
+    def zoom_icon(zoom_in):
+        pixmap = QtGui.QPixmap(22, 22)
+        pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(pixmap)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        pen = QtGui.QPen(QtCore.Qt.GlobalColor.white, 2)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawEllipse(2, 2, 13, 13)
+        painter.drawLine(14, 14, 19, 19)
+        center = 8.5
+        half_span = 4 if zoom_in else 1.5
+        start, end = center - half_span, center + half_span
+        painter.drawLine(QtCore.QPointF(start, center), QtCore.QPointF(end, center))
+        painter.drawLine(QtCore.QPointF(center, start), QtCore.QPointF(center, end))
+        painter.end()
+        return QtGui.QIcon(pixmap)
 
     @staticmethod
     def shape_icon(name, color):
@@ -548,7 +622,7 @@ class Window(Qt.QMainWindow):
         button(row, "Emergency Stop", self.emergency, "stop")
         button(row, "Run", self.resume, "run")
         button(row, "Pause", self.pause)
-        self.speed = Qt.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.speed = TouchSlider()
         self.speed.setRange(1, 100)
         self.speed.setValue(round(self.settings.speed))
         self.speed.setMaximumWidth(180)
@@ -576,9 +650,8 @@ class Window(Qt.QMainWindow):
             if self.worker:
                 self.worker.ending.set()
         self.sync = sync
-        for widget, checked in zip([*self.mode_buttons, self.sim_nav, self.real_nav],
-                                   [not sync, sync, not sync, sync]):
-            widget.setChecked(checked)
+        self.sim_nav.setChecked(not sync)
+        self.real_nav.setChecked(sync)
         if changed and sync and self.settings.auto_sync and not self.worker and os.environ.get("ARM_TOKEN"):
             self.toggle_connect()
 
@@ -589,7 +662,7 @@ class Window(Qt.QMainWindow):
             self.playback = self.paused_offset = None
             return
         if not self.sync:
-            self.message.setText("Select Simulator + Robot to connect.")
+            self.message.setText("Select Real Robot in the top bar to connect.")
             return
         token = os.environ.get("ARM_TOKEN", "")
         if not token:
@@ -752,7 +825,7 @@ class Window(Qt.QMainWindow):
     def help(self):
         Qt.QMessageBox.information(self, "Robotic Arm Control",
             "Drag the viewport to orbit. Use the wheel to zoom. Check a shape to add it and uncheck it to remove it. "
-            "Simulator + Robot requires connection, matching calibration, Arm and Run.")
+            "Real Robot mode requires connection, matching calibration, Arm and Run.")
 
     def tick(self):
         now = time.monotonic()

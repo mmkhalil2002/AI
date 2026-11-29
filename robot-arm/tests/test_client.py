@@ -145,7 +145,19 @@ class SimulatorTests(unittest.TestCase):
         checkerboard = panels["Viewport"].findChild(QCheckBox)
         solid = window.sim.frame(32, 32, *camera)[2]
         checkerboard.setChecked(True)
-        self.assertFalse(np.array_equal(solid, window.sim.frame(32, 32, *camera)[2]))
+        original = window.sim.frame(32, 32, *camera)[2]
+        self.assertFalse(np.array_equal(solid, original))
+        square_size = next(menu for menu in panels["Viewport"].findChildren(QComboBox)
+                           if menu.accessibleName() == "Checkerboard square size")
+        self.assertEqual([square_size.itemText(i) for i in range(square_size.count())],
+                         ["100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%", "10%"])
+        square_size.setCurrentText("90%")
+        reduced = window.sim.frame(32, 32, *camera)[2]
+        self.assertFalse(np.array_equal(original, reduced))
+        square_size.setCurrentText("10%")
+        self.assertFalse(np.array_equal(reduced, window.sim.frame(32, 32, *camera)[2]))
+        square_size.setCurrentText("100%")
+        np.testing.assert_array_equal(original, window.sim.frame(32, 32, *camera)[2])
         checkerboard.setChecked(False)
         np.testing.assert_array_equal(solid, window.sim.frame(32, 32, *camera)[2])
         worker = Mock()

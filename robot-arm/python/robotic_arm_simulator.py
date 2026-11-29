@@ -58,27 +58,40 @@ class Simulator:
         surface = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=ground, rgbaColor=FLOOR_COLORS["Slate Blue"])
         self.floor = self.pb.createMultiBody(baseCollisionShapeIndex=floor, baseVisualShapeIndex=surface,
                                             basePosition=[0, 0, -.011])
-        self.floor_textures = None
+        self.floor_textures = {}
+        self.floor_checkerboard = False
+        self.floor_square_size = 100
         self.pose(initial, initialize=True)
 
     def set_floor_color(self, name):
         self.pb.changeVisualShape(self.floor, -1, rgbaColor=FLOOR_COLORS[name])
 
     def set_floor_checkerboard(self, enabled):
-        if self.floor_textures is None:
-            # Uncompressed 24-bit TGA textures, loaded once per simulation.
-            header = bytes((0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 16, 0, 24, 0))
-            checker = bytes(176 if (row + column) % 2 else 255
-                            for row in range(16) for column in range(16) for _ in range(3))
+        self.floor_checkerboard = enabled
+        self._update_floor_texture()
+
+    def set_floor_square_size(self, percent):
+        self.floor_square_size = percent
+        if self.floor_checkerboard:
+            self._update_floor_texture()
+
+    def _update_floor_texture(self):
+        percent = self.floor_square_size if self.floor_checkerboard else 0
+        if percent == 0 and not self.floor_textures:
+            return
+        if percent not in self.floor_textures:
+            # Use the original texture resolution at 100%. Smaller sizes
+            # use ten pixels per original square for exact 10% decrements.
+            extent = 160 if 0 < percent < 100 else 16
+            square = extent if percent == 0 else max(1, extent * percent // 1600)
+            header = bytes((0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, extent, 0, extent, 0, 24, 0))
+            pixels = bytes(176 if (row // square + column // square) % 2 else 255
+                           for row in range(extent) for column in range(extent) for _ in range(3))
             with TemporaryDirectory() as directory:
-                textures = []
-                for name, pixels in (("solid", bytes([255]) * len(checker)), ("checker", checker)):
-                    path = Path(directory) / f"{name}.tga"
-                    path.write_bytes(header + pixels)
-                    textures.append(self.pb.loadTexture(str(path)))
-            self.floor_textures = textures
-        solid, checkerboard = self.floor_textures
-        self.pb.changeVisualShape(self.floor, -1, textureUniqueId=checkerboard if enabled else solid)
+                path = Path(directory) / "floor.tga"
+                path.write_bytes(header + pixels)
+                self.floor_textures[percent] = self.pb.loadTexture(str(path))
+        self.pb.changeVisualShape(self.floor, -1, textureUniqueId=self.floor_textures[percent])
 
     def pose(self, positions, initialize=False):
         self.arm.backend.write(positions, initialize=initialize)
