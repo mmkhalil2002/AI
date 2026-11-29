@@ -64,7 +64,8 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNone(scene.grasp)
 
     def test_offline_scene_controls(self):
-        from PySide6.QtWidgets import QApplication, QComboBox, QGroupBox, QPushButton
+        import numpy as np
+        from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QGroupBox, QPushButton
         from robotic_arm_client import Window
 
         app = QApplication.instance() or QApplication([])
@@ -82,6 +83,12 @@ class SimulatorTests(unittest.TestCase):
                          ["Very Low", "Low", "Medium", "High Medium", "High", "Very High"])
         resolution.setCurrentText("Medium")
         self.assertEqual(window.viewport.frame_width, 480)
+        floor_colors = next(menu for menu in panels["Viewport"].findChildren(QComboBox)
+                            if menu.accessibleName() == "Floor color")
+        self.assertEqual(floor_colors.count(), 7)
+        self.assertGreaterEqual(floor_colors.findText("Yellow"), 0)
+        floor_colors.setCurrentText("Sand")
+        self.assertAlmostEqual(window.sim.pb.getVisualShapeData(window.sim.floor)[0][7][0], .66)
         for control in window.findChildren(QPushButton):
             self.assertTrue(control.toolTip(), control.text())
         window.record()
@@ -134,6 +141,13 @@ class SimulatorTests(unittest.TestCase):
         _, _, _, depth, _ = window.sim.frame(32, 32, *camera)
         center_depth = depth[16 * 32 + 16] if isinstance(depth, tuple) else depth[16, 16]
         self.assertLess(float(center_depth), .99)
+        camera = window.sim.camera_matrices(32, 32, [1, 1, 0], .7, 0, -89)
+        checkerboard = panels["Viewport"].findChild(QCheckBox)
+        solid = window.sim.frame(32, 32, *camera)[2]
+        checkerboard.setChecked(True)
+        self.assertFalse(np.array_equal(solid, window.sim.frame(32, 32, *camera)[2]))
+        checkerboard.setChecked(False)
+        np.testing.assert_array_equal(solid, window.sim.frame(32, 32, *camera)[2])
         worker = Mock()
         window.worker = worker
         window.status = {"state": "armed"}

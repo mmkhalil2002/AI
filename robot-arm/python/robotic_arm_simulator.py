@@ -1,5 +1,7 @@
 """PyBullet scene, camera and two-jaw grasp approximation."""
 import math
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pybullet as pb
 
@@ -12,6 +14,16 @@ SHAPES = {
     "Ball": ((.055, .055, .055), (1, .42, .03)),
     "Cylinder": ((.055, .055, .07), (.12, .75, .13)),
     "Block": ((.085, .044, .04), (.84, .08, .08)),
+}
+
+FLOOR_COLORS = {
+    "Slate Blue": (.23, .32, .47, 1),
+    "Light Gray": (.64, .66, .69, 1),
+    "Charcoal": (.20, .21, .23, 1),
+    "Sand": (.66, .53, .36, 1),
+    "Forest Green": (.22, .41, .30, 1),
+    "Terracotta": (.59, .31, .25, 1),
+    "Yellow": (.90, .74, .12, 1),
 }
 
 
@@ -43,10 +55,30 @@ class Simulator:
         self.grasp = None
         ground = [2, 2, .01]
         floor = self.pb.createCollisionShape(pb.GEOM_BOX, halfExtents=ground)
-        surface = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=ground, rgbaColor=[.23, .32, .47, 1])
+        surface = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=ground, rgbaColor=FLOOR_COLORS["Slate Blue"])
         self.floor = self.pb.createMultiBody(baseCollisionShapeIndex=floor, baseVisualShapeIndex=surface,
                                             basePosition=[0, 0, -.011])
+        self.floor_textures = None
         self.pose(initial, initialize=True)
+
+    def set_floor_color(self, name):
+        self.pb.changeVisualShape(self.floor, -1, rgbaColor=FLOOR_COLORS[name])
+
+    def set_floor_checkerboard(self, enabled):
+        if self.floor_textures is None:
+            # Uncompressed 24-bit TGA textures, loaded once per simulation.
+            header = bytes((0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 16, 0, 24, 0))
+            checker = bytes(176 if (row + column) % 2 else 255
+                            for row in range(16) for column in range(16) for _ in range(3))
+            with TemporaryDirectory() as directory:
+                textures = []
+                for name, pixels in (("solid", bytes([255]) * len(checker)), ("checker", checker)):
+                    path = Path(directory) / f"{name}.tga"
+                    path.write_bytes(header + pixels)
+                    textures.append(self.pb.loadTexture(str(path)))
+            self.floor_textures = textures
+        solid, checkerboard = self.floor_textures
+        self.pb.changeVisualShape(self.floor, -1, textureUniqueId=checkerboard if enabled else solid)
 
     def pose(self, positions, initialize=False):
         self.arm.backend.write(positions, initialize=initialize)

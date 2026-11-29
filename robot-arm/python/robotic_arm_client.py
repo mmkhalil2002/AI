@@ -1,7 +1,6 @@
 """Windows desktop client with an independent, embedded simulator."""
 import asyncio
 import json
-import math
 import os
 import queue
 import threading
@@ -15,7 +14,7 @@ from robotic_arm import StartupError
 from robotic_arm.protocol import MOTORS, VERSION, fingerprint, home, load_config, number
 from robotic_arm.settings import load_settings
 from robotic_arm.trajectory import load_recording, save_recording
-from robotic_arm_simulator import SHAPES, Simulator
+from robotic_arm_simulator import FLOOR_COLORS, SHAPES, Simulator
 
 
 class Network(QtCore.QThread):
@@ -99,7 +98,7 @@ BUTTON_HELP = {
     "Replay": "Load a saved motion recording. Press Run to play it.",
     "Help": "Show camera, scene objects, and robot connection instructions.",
     "Orbit": "Drag the viewport to rotate the camera around the arm.",
-    "Pan": "Drag the viewport to move the camera sideways or vertically.",
+    "Pan": "Drag the floor and robot together left, right, up, or down in the viewport.",
     "Zoom": "Drag vertically to zoom. You can also use the mouse wheel.",
     "Front": "View the arm from the front.",
     "Side": "View the arm from the side.",
@@ -120,10 +119,26 @@ BUTTON_HELP = {
     "Pause": "Pause simulation and playback, and disarm the connected robot.",
 }
 
+VIEWPORT_SYMBOLS = {
+    "Orbit": "⟳",
+    "Pan": "✥",
+    "Zoom": "🔍",
+    "Front": "▣",
+    "Side": "◧",
+    "Top": "⬒",
+    "Reset": "↺",
+    "Joints": "⚬",
+}
+
 
 def describe_button(widget, label, description=None):
-    widget.setText(label)
-    widget.setToolTip(description if description is not None else BUTTON_HELP[label])
+    widget.setText(VIEWPORT_SYMBOLS.get(label, label))
+    tooltip = description if description is not None else BUTTON_HELP[label]
+    if label in VIEWPORT_SYMBOLS:
+        widget.setAccessibleName(label)
+        widget.setProperty("viewportTool", True)
+        tooltip = f"{label}. {tooltip}"
+    widget.setToolTip(tooltip)
 
 
 def button(layout, label, callback, role="", *, description=None):
@@ -155,6 +170,7 @@ class Viewport(Qt.QLabel):
         startup_width = float(os.environ.get("ARM_RENDER_WIDTH", "320"))
         self.frame_width = min((width for _, width in self.RESOLUTIONS), key=lambda width: abs(width - startup_width))
         self.last_frame_key = None
+        self.pan_axes = None
         self.show_joints = True
         self.mode = "Orbit"
         self.drag = None
@@ -183,6 +199,7 @@ class Viewport(Qt.QLabel):
         width = self.frame_width
         height = max(1, round(self.height() * width / self.width()))
         view, projection = simulator.camera_matrices(width, height, self.target, self.distance, self.yaw, self.pitch)
+        self.pan_axes = view[:12:4], view[1:12:4], projection[5]
         _, _, pixels, depth, _ = simulator.frame(width, height, view, projection)
         pixels = np.array(pixels, dtype=np.uint8, order="C", copy=True).reshape(height, width, 4)
         pixels[np.asarray(depth).reshape(height, width) >= .999999, :3] = 0
@@ -253,11 +270,13 @@ class Viewport(Qt.QLabel):
             self.yaw -= delta.x() * .45
             self.pitch = max(-89, min(40, self.pitch - delta.y() * .45))
         elif self.mode == "Pan":
-            angle = math.radians(self.yaw)
-            shift = -delta.x() * self.distance / 600
-            self.target[0] += shift * math.cos(angle)
-            self.target[1] += shift * math.sin(angle)
-            self.target[2] += delta.y() * self.distance / 600
+            if self.pan_axes is not None:
+                right, up, vertical_scale = self.pan_axes
+                scale = 2 * self.distance / (self.height() * vertical_scale)
+                self.target = [
+                    value + scale * (-delta.x() * horizontal + delta.y() * vertical)
+                    for value, horizontal, vertical in zip(self.target, right, up)
+                ]
         else:
             self.zoom(-delta.y() / 20)
 
@@ -324,15 +343,22 @@ class Window(Qt.QMainWindow):
         tools = Qt.QVBoxLayout()
         stage_layout.addLayout(tools)
         stage_layout.addWidget(self.viewport, 1)
-        for name in ("Orbit", "Pan", "Zoom", "Front", "Side", "Top", "Reset"):
+        camera_modes = Qt.QButtonGroup(self)
+        for name in ("Orbit", "Pan", "Zoom"):
+            control = button(tools, name, lambda name=name: self.viewport.action(name))
+            control.setCheckable(True)
+            camera_modes.addButton(control)
+            control.setChecked(name == "Orbit")
+        for name in ("Front", "Side", "Top", "Reset"):
             button(tools, name, lambda name=name: self.viewport.action(name))
         joint_labels = button(tools, "Joints", lambda: setattr(self.viewport, "show_joints", joint_labels.isChecked()))
         joint_labels.setCheckable(True)
         joint_labels.setChecked(True)
         tools.addStretch()
         split.addWidget(stage)
-        split.setSizes([540, 850])
-        split.setStretchFactor(1, 2)
+        split.setSizes([470, 920])
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
         self.toolbar(outer)
         self.mode(self.settings.client_mode == "synchronized")
         self.timer = QtCore.QTimer(self)
@@ -365,6 +391,25 @@ class Window(Qt.QMainWindow):
         menu.currentIndexChanged.connect(lambda index: setattr(self.viewport, "frame_width", menu.itemData(index)))
         layout.addWidget(label)
         layout.addWidget(menu)
+        floor_label = Qt.QLabel("Floor color")
+        floor_menu = Qt.QComboBox()
+        floor_menu.setAccessibleName("Floor color")
+        floor_label.setBuddy(floor_menu)
+        floor_menu.addItems(list(FLOOR_COLORS))
+        floor_menu.currentTextChanged.connect(self.set_floor_color)
+        layout.addWidget(floor_label)
+        layout.addWidget(floor_menu)
+        checkerboard = Qt.QCheckBox("Checkerboard floor")
+        checkerboard.toggled.connect(self.set_floor_checkerboard)
+        layout.addWidget(checkerboard)
+
+    def set_floor_color(self, name):
+        self.sim.set_floor_color(name)
+        self.viewport.last_frame_key = None
+
+    def set_floor_checkerboard(self, enabled):
+        self.sim.set_floor_checkerboard(enabled)
+        self.viewport.last_frame_key = None
 
     def motors(self):
         layout = self.group("Motor Controls (6)")
@@ -775,6 +820,7 @@ QGroupBox::title { subcontrol-origin: margin; left: 7px; color: white; backgroun
 QPushButton { background: #edf3fc; border: 1px solid #aabfdc; border-radius: 6px;
               padding: 6px 10px; font-weight: 600; }
 QFrame#header QPushButton, QFrame#stage QPushButton { background: #152d50; color: white; border-color: #425978; }
+QFrame#stage QPushButton[viewportTool="true"] { font-family: 'Segoe UI Symbol'; font-size: 20px; min-width: 26px; }
 QPushButton:checked, QFrame#header QPushButton:checked, QPushButton[role="primary"] {
               background: #075eef; color: white; }
 QPushButton[role="stop"] { background: #c71f32; color: white; }
@@ -797,7 +843,7 @@ def main():
     except (OSError, ValueError, KeyError, StartupError) as exc:
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1
-    window.show()
+    window.showMaximized()
     return app.exec()
 
 
