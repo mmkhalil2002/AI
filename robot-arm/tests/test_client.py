@@ -64,7 +64,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNone(scene.grasp)
 
     def test_offline_scene_controls(self):
-        from PySide6.QtWidgets import QApplication, QPushButton
+        from PySide6.QtWidgets import QApplication, QComboBox, QGroupBox, QPushButton
         from robotic_arm_client import Window
 
         app = QApplication.instance() or QApplication([])
@@ -73,6 +73,15 @@ class SimulatorTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.show()
         app.processEvents()
+        panels = {panel.title(): panel for panel in window.findChildren(QGroupBox)}
+        self.assertIn("Motor Controls (6)", panels)
+        self.assertNotIn("PCA9685", panels)
+        self.assertNotIn("Motor Angles", panels)
+        resolution = panels["Viewport"].findChild(QComboBox)
+        self.assertEqual([resolution.itemText(i) for i in range(resolution.count())],
+                         ["Very Low", "Low", "Medium", "High Medium", "High", "Very High"])
+        resolution.setCurrentText("Medium")
+        self.assertEqual(window.viewport.frame_width, 480)
         for control in window.findChildren(QPushButton):
             self.assertTrue(control.toolTip(), control.text())
         window.record()
@@ -118,10 +127,13 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNotNone(window.viewport.pixmap())
         viewport = window.viewport
         angles = window.sim.measured_simulation()
+        cached_frame = viewport.pixmap().cacheKey()
         viewport.draw(window.sim, angles)
-        viewport.last_scene_change -= 1
-        viewport.draw(window.sim, angles)
-        self.assertEqual(viewport.mask.shape[1], min(viewport.render_width, viewport.width() * 2))
+        self.assertEqual(viewport.pixmap().cacheKey(), cached_frame)
+        camera = window.sim.camera_matrices(32, 32, [1, 1, 0], .4, 0, -89)
+        _, _, _, depth, _ = window.sim.frame(32, 32, *camera)
+        center_depth = depth[16 * 32 + 16] if isinstance(depth, tuple) else depth[16, 16]
+        self.assertLess(float(center_depth), .99)
         worker = Mock()
         window.worker = worker
         window.status = {"state": "armed"}

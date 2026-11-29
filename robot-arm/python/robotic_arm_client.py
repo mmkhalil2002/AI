@@ -93,7 +93,7 @@ class Network(QtCore.QThread):
 BUTTON_HELP = {
     "Simulator": "Switch to offline simulation and disarm any connected robot.",
     "Real Robot": "Select synchronized mode. Connecting and arming are separate steps.",
-    "Settings": "Show the current model, calibration, and configuration instructions.",
+    "Settings": "View model and calibration details.",
     "Record": "Start recording motor targets and speed.",
     "Save Recording": "Stop recording and choose where to save the motion file.",
     "Replay": "Load a saved motion recording. Press Run to play it.",
@@ -137,15 +137,23 @@ def button(layout, label, callback, role="", *, description=None):
 
 
 class Viewport(Qt.QLabel):
+    RESOLUTIONS = (
+        ("Very Low", 160),
+        ("Low", 320),
+        ("Medium", 480),
+        ("High Medium", 640),
+        ("High", 960),
+        ("Very High", 1600),
+    )
+
     def __init__(self):
         super().__init__()
+        self.setStyleSheet("background-color: #000;")
         self.setMinimumSize(320, 280)
         self.setSizePolicy(Qt.QSizePolicy.Policy.Ignored, Qt.QSizePolicy.Policy.Ignored)
         self.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.render_width = round(number(float(os.environ.get("ARM_RENDER_WIDTH", "1600")), 320, 2560))
-        self.motion_width = min(self.render_width, 640)
-        self.last_scene_key = None
-        self.last_scene_change = time.monotonic()
+        startup_width = float(os.environ.get("ARM_RENDER_WIDTH", "320"))
+        self.frame_width = min((width for _, width in self.RESOLUTIONS), key=lambda width: abs(width - startup_width))
         self.last_frame_key = None
         self.show_joints = True
         self.mode = "Orbit"
@@ -168,37 +176,23 @@ class Viewport(Qt.QLabel):
         objects = tuple((object_id, item["body"], *(round(value, 3) for vector in
                          simulator.pb.getBasePositionAndOrientation(item["body"]) for value in vector))
                         for object_id, item in simulator.objects.items())
-        scene = (self.width(), self.height(), self.yaw, self.pitch, self.distance, tuple(self.target),
+        scene = (self.width(), self.height(), self.frame_width, self.yaw, self.pitch, self.distance, tuple(self.target),
                  tuple(round(angle, 1) for angle in angles.values()), objects, self.show_joints)
-        now = time.monotonic()
-        if scene != self.last_scene_key:
-            self.last_scene_key = scene
-            self.last_scene_change = now
-        settled = self.drag is None and now - self.last_scene_change >= .30
-        if settled:
-            # Downsample a larger render to soften edges at the viewport's display size.
-            width = min(self.render_width, self.width() * 2)
-        else:
-            width = min(self.motion_width, self.width())
-        key = (scene, settled)
-        if key == self.last_frame_key:
+        if scene == self.last_frame_key:
             return
+        width = self.frame_width
         height = max(1, round(self.height() * width / self.width()))
         view, projection = simulator.camera_matrices(width, height, self.target, self.distance, self.yaw, self.pitch)
-        _, _, pixels, _, mask = simulator.frame(width, height, view, projection)
-        self.mask = np.asarray(mask).reshape(height, width)
-        pixels = np.asarray(pixels, dtype=np.uint8).reshape(height, width, 4).copy()
-        sky = self.mask < 0
-        pixels[sky] = (22, 42, 74, 255)
-        image = QtGui.QImage(pixels.tobytes(), width, height, width*4, QtGui.QImage.Format.Format_RGBA8888)
+        _, _, pixels, depth, _ = simulator.frame(width, height, view, projection)
+        pixels = np.array(pixels, dtype=np.uint8, order="C", copy=True).reshape(height, width, 4)
+        pixels[np.asarray(depth).reshape(height, width) >= .999999, :3] = 0
+        image = QtGui.QImage(pixels.data, width, height, width * 4, QtGui.QImage.Format.Format_RGBA8888)
         pixmap = QtGui.QPixmap.fromImage(image).scaled(self.size(),
                  QtCore.Qt.AspectRatioMode.IgnoreAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation)
         if self.show_joints:
             self.draw_joints(pixmap, simulator.joint_anchors(), view, projection)
         self.setPixmap(pixmap)
-        self.last_frame_key = key
-        if not settled and time.monotonic() - now > .09:
-            self.motion_width = max(min(self.render_width, 320), round(self.motion_width * .80))
+        self.last_frame_key = scene
 
     def draw_joints(self, pixmap, anchors, view, projection):
         transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
@@ -302,7 +296,7 @@ class Window(Qt.QMainWindow):
         bar.addWidget(title)
         self.sim_nav = button(bar, "Simulator", lambda: self.mode(False))
         self.real_nav = button(bar, "Real Robot", lambda: self.mode(True))
-        button(bar, "Settings", self.settings)
+        button(bar, "Settings", self.show_settings)
         self.record_button = button(bar, "Record", self.record, "record")
         button(bar, "Replay", self.load)
         button(bar, "Help", self.help)
@@ -319,16 +313,16 @@ class Window(Qt.QMainWindow):
         split.addWidget(scroll)
         self.connection()
         self.operating()
+        self.viewport = Viewport()
+        self.viewport_controls()
         self.motors()
         self.objects()
-        self.status_details()
         self.controls.addStretch()
         stage = Qt.QFrame()
         stage.setObjectName("stage")
         stage_layout = Qt.QHBoxLayout(stage)
         tools = Qt.QVBoxLayout()
         stage_layout.addLayout(tools)
-        self.viewport = Viewport()
         stage_layout.addWidget(self.viewport, 1)
         for name in ("Orbit", "Pan", "Zoom", "Front", "Side", "Top", "Reset"):
             button(tools, name, lambda name=name: self.viewport.action(name))
@@ -358,6 +352,19 @@ class Window(Qt.QMainWindow):
                              button(row, "Simulator + Robot", lambda: self.mode(True))]
         for widget in [*self.mode_buttons, self.sim_nav, self.real_nav]:
             widget.setCheckable(True)
+
+    def viewport_controls(self):
+        layout = self.group("Viewport")
+        label = Qt.QLabel("Resolution")
+        menu = Qt.QComboBox()
+        menu.setAccessibleName("Viewport resolution")
+        label.setBuddy(menu)
+        for name, width in self.viewport.RESOLUTIONS:
+            menu.addItem(name, width)
+        menu.setCurrentIndex(menu.findData(self.viewport.frame_width))
+        menu.currentIndexChanged.connect(lambda index: setattr(self.viewport, "frame_width", menu.itemData(index)))
+        layout.addWidget(label)
+        layout.addWidget(menu)
 
     def motors(self):
         layout = self.group("Motor Controls (6)")
@@ -482,26 +489,6 @@ class Window(Qt.QMainWindow):
         self.message = Qt.QLabel()
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
-
-    def status_details(self):
-        self.controller_label = Qt.QLabel()
-        self.group("PCA9685").addWidget(self.controller_label)
-        details = Qt.QGroupBox("Motor Angles")
-        details.setCheckable(True)
-        self.controls.addWidget(details)
-        table_layout = Qt.QVBoxLayout(details)
-        self.table = Qt.QTableWidget(6, 4)
-        self.table.setHorizontalHeaderLabels(["Motor", "Target", "Simulated", "Measured"])
-        self.table.horizontalHeader().setSectionResizeMode(Qt.QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().hide()
-        self.table.setEditTriggers(Qt.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setMinimumHeight(220)
-        for row in range(6):
-            for column in range(4):
-                self.table.setItem(row, column, Qt.QTableWidgetItem())
-        table_layout.addWidget(self.table)
-        details.toggled.connect(self.table.setVisible)
-        details.setChecked(False)
 
     def toolbar(self, outer):
         row = Qt.QHBoxLayout()
@@ -706,7 +693,7 @@ class Window(Qt.QMainWindow):
             except (OSError, ValueError) as exc:
                 self.message.setText(str(exc))
 
-    def settings(self):
+    def show_settings(self):
         Qt.QMessageBox.information(self, "Configuration and Calibration",
             f"Model: {self.config['model']}\nCalibration: {self.config['calibration']}\n"
             "Host and port are in Connection & Status. Update installation settings in the client environment file. "
@@ -747,23 +734,20 @@ class Window(Qt.QMainWindow):
                 self.last_sent = snapshot
         if self.recording is not None:
             self.capture.append(dict(time=now-self.recording, motors=dict(self.goal), speed=speed))
-        simulated = self.sim.measured_simulation()
-        if self.table.isVisible():
-            for row, (name, goal) in enumerate(self.goal.items()):
-                for column, value in enumerate((name, f"{goal:.1f}", f"{simulated[name]:.1f}", "Unavailable")):
-                    self.table.item(row, column).setText(value)
-        state = self.status.get("state", "offline")
-        link = "Offline" if not self.worker else ("Connecting / stale" if stale else "Connected")
-        activity = "Active" if self.armed and not self.paused else "Inactive"
+        state = self.status.get("state")
         sim_status = "Stopped" if self.latched else ("Paused" if self.paused else "Running")
-        self.connection_label.setText(f"{link} · {state} · Sync {activity}\n"
-                                      f"Simulator {sim_status} · Contacts: {self.sim.collision_status()}")
-        component = "Status unavailable" if stale else ("Last I²C write OK" if self.status.get("controller_online") else
-                    ("Mock mode" if self.status.get("backend") == "mock" else "Offline"))
-        self.controller_label.setText(f"{component} · 0x{self.status.get('address', self.config['address']):02X} · CH0–CH5")
+        status_lines = [f"Simulator {sim_status} · Contacts: {self.sim.collision_status()}"]
+        if self.worker:
+            link = "Connecting / stale" if stale else "Connected"
+            activity = "Active" if self.armed and not self.paused else "Inactive"
+            connection = [link, f"Sync {activity}"]
+            if state and state != "offline":
+                connection.insert(1, state)
+            status_lines.insert(0, " · ".join(connection))
+        self.connection_label.setText("\n".join(status_lines))
         self.arm_action.setEnabled(self.sync and not self.latched and not stale
                                    and not self.arm_pending and state == "disarmed")
-        self.viewport.draw(self.sim, simulated)
+        self.viewport.draw(self.sim, self.sim.measured_simulation())
 
     def closeEvent(self, event):
         if self.worker:
@@ -779,7 +763,8 @@ class Window(Qt.QMainWindow):
 STYLE = """
 QMainWindow { background: #eef3fa; }
 QWidget { font-family: 'Segoe UI'; font-size: 13px; color: #142540; }
-QFrame#header, QFrame#stage { background: #081d3c; border-radius: 9px; }
+QFrame#header { background: #081d3c; border-radius: 9px; }
+QFrame#stage { background: #000; border-radius: 9px; }
 QLabel#title { color: white; font-size: 23px; font-weight: 700; padding: 5px 15px; }
 QGroupBox { font-weight: 700; background: #f7faff; border: 1px solid #b7c9e1;
             border-radius: 7px; margin-top: 19px; padding-top: 8px; }

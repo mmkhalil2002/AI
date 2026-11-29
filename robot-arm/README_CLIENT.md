@@ -8,11 +8,11 @@ From any working directory in PowerShell, launch the client with:
 
 The run script initializes the environment on first launch. To set it up without launching the app, run `config\init-client-windows.bat` from any directory. It selects Python 3.11 or 3.12 and installs `requirements-client.txt` under `%LOCALAPPDATA%\robot-arm\client-env-py311` or `client-env-py312`. Set `ARM_CLIENT_ENV` to choose a different environment path, or set `ARM_PYTHON` (or pass its executable path as the init script's first argument) to select Python. The pinned PyBullet release is distributed as source for Windows. Install Visual Studio C++ Build Tools if pip must compile it. [PyBullet release files](https://pypi.org/project/pybullet/3.2.7/#files).
 
-The app starts in **Simulator Only**. Drag the viewport to orbit, use the wheel to zoom, or pick a camera tool. Use the sliders, numeric inputs and individual reset controls to set targets. The Motor Angles panel displays target and simulated angles. The embedded PyBullet model follows the arm pictured in the wiring diagrams and uses approximate dimensions.
+The app starts in **Simulator Only**. Drag the viewport to orbit, use the wheel to zoom, or pick a camera tool. Use the sliders, numeric inputs and individual reset controls to set targets. The embedded PyBullet model follows the arm pictured in the wiring diagrams and uses approximate dimensions.
 
 Hover over a button to see what its current action does.
 
-`ARM_FPS` sets the update target. `ARM_RENDER_WIDTH` caps the viewport render width in pixels (default 1600). The viewport uses a lighter render during movement. Once the scene settles, it renders at up to twice the display width, within that cap, then scales down to smooth edges.
+`ARM_FPS` sets the update target. The Resolution menu under Viewport in the left control panel offers six presets from Very Low to Very High. It starts at Low unless `ARM_RENDER_WIDTH` selects a closer preset. The scene has a visible floor and a black background.
 
 The **Motor Controls** sliders show the motion and units. M1 turns left or right. M2–M4 tilt up or down. M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving the M5 slider left decreases the angle and turns it clockwise, and moving it right increases the angle and turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
 

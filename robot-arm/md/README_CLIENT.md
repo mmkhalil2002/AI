@@ -20,13 +20,15 @@ Both apps read the repository’s shared `python/.env` via `robotic_arm`. Config
 
 ## GUI and operation
 - Hover over a button to see a short description of its current action.
-- Each slider shows its motion and units. M1 turns left or right, M2–M4 tilt up or down, and M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving M5 left turns it clockwise and moving it right turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
 - Simulator Only: offline default. Use M1–M5 degree controls and M6 percent-open gripper control.
 - Simulator + Robot: connect, verify calibration and explicitly arm; send complete six-motor targets. Disarm on disconnect or fault; manually rearm.
 - Orbit, Pan, Zoom, Front, Side, Top and Reset control the right-side 3D viewport. All motor and object controls stay on the left.
 - Connection & Status is at the top of the left sidebar. Set the host and port there and click Connect. Right-click the panel for Arm, Disarm, and Reset Fault.
 - Check any combination of Cube, Ball, Cylinder and Block to add one of each chosen shape. Uncheck a shape to remove it. Object changes can disarm synchronization and send no motor targets.
-- The viewport renders a sharper frame after motion settles. `ARM_RENDER_WIDTH` caps the settled render at 1600 pixels wide by default. The renderer can use up to twice the displayed width and scales down to smooth edges.
+- The viewport has a black background and a visible floor. The Resolution menu under Viewport offers six presets from Very Low to Very High. `ARM_RENDER_WIDTH` sets the closest startup preset.
+
+- Each slider shows its motion and units. M1 turns left or right, M2–M4 tilt up or down, and M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving M5 left turns it clockwise and moving it right turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
+
 - Home, calibration, limits, speed, record/replay, run/pause and stop obey mode and safety restrictions. Actual motor positions are not measured by PCA9685.
 
 ## Troubleshooting and verification

@@ -46,20 +46,6 @@ class Simulator:
         surface = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=ground, rgbaColor=[.23, .32, .47, 1])
         self.floor = self.pb.createMultiBody(baseCollisionShapeIndex=floor, baseVisualShapeIndex=surface,
                                             basePosition=[0, 0, -.011])
-        for axis in (0, 1):
-            bounds = [2, 2, .0005]
-            bounds[axis] = .0008
-            stripe = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=bounds, rgbaColor=[.38, .48, .64, 1])
-            for line in range(-19, 20):
-                position = [0, 0, -.0004]
-                position[axis] = line*.1
-                self.pb.createMultiBody(baseVisualShapeIndex=stripe, basePosition=position)
-        for end, color in [([.12, 0, 0], [1, 0, 0, 1]), ([0, .12, 0], [0, 1, 0, 1]),
-                           ([0, 0, .12], [0, .5, 1, 1])]:
-            delta = [v/2 for v in end]
-            axis = self.pb.createVisualShape(pb.GEOM_BOX,
-                                             halfExtents=[max(.002, v) for v in delta], rgbaColor=color)
-            self.pb.createMultiBody(baseVisualShapeIndex=axis, basePosition=[-.2 + delta[0], -.24 + delta[1], .005 + delta[2]])
         self.pose(initial, initialize=True)
 
     def pose(self, positions, initialize=False):
@@ -194,6 +180,7 @@ class Simulator:
         return view, projection
 
     def frame(self, width, height, view, projection):
-        return self.pb.getCameraImage(width, height, view, projection, shadow=1,
+        return self.pb.getCameraImage(width, height, view, projection, shadow=0,
+                                      flags=pb.ER_NO_SEGMENTATION_MASK,
                                       lightDirection=[-3, -4, 7], lightAmbientCoeff=.69,
                                       lightDiffuseCoeff=.54, renderer=pb.ER_TINY_RENDERER)
