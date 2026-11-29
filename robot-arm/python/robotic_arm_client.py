@@ -306,7 +306,7 @@ class Window(Qt.QMainWindow):
         outer.addWidget(split, 1)
         scroll = Qt.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMinimumWidth(390)
+        scroll.setMinimumWidth(460)
         sidebar = Qt.QWidget()
         self.controls = Qt.QVBoxLayout(sidebar)
         scroll.setWidget(sidebar)
@@ -331,7 +331,7 @@ class Window(Qt.QMainWindow):
         joint_labels.setChecked(True)
         tools.addStretch()
         split.addWidget(stage)
-        split.setSizes([450, 940])
+        split.setSizes([540, 850])
         split.setStretchFactor(1, 2)
         self.toolbar(outer)
         self.mode(self.settings.client_mode == "synchronized")
@@ -380,8 +380,9 @@ class Window(Qt.QMainWindow):
         for name, config in self.config["motors"].items():
             row = Qt.QHBoxLayout()
             layout.addLayout(row)
-            label = Qt.QLabel(f"{name}  {config['label']}")
-            label.setMinimumWidth(120)
+            label = Qt.QLabel(config["label"])
+            label.setObjectName("motorLabel")
+            label.setMinimumWidth(175)
             row.addWidget(label)
             slider = Qt.QSlider(QtCore.Qt.Orientation.Horizontal)
             slider.setRange(round(config["min"]*10), round(config["max"]*10))
@@ -766,6 +767,7 @@ QWidget { font-family: 'Segoe UI'; font-size: 13px; color: #142540; }
 QFrame#header { background: #081d3c; border-radius: 9px; }
 QFrame#stage { background: #000; border-radius: 9px; }
 QLabel#title { color: white; font-size: 23px; font-weight: 700; padding: 5px 15px; }
+QLabel#motorLabel { color: #b91c1c; font-size: 20px; font-weight: 700; }
 QGroupBox { font-weight: 700; background: #f7faff; border: 1px solid #b7c9e1;
             border-radius: 7px; margin-top: 19px; padding-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 7px; color: white; background: #123966;
