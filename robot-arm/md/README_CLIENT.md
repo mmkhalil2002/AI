@@ -20,12 +20,13 @@ Both apps read the repository’s shared `python/.env` via `robotic_arm`. Config
 
 ## GUI and operation
 - Hover over a button to see a short description of its current action.
-- Simulator Only: offline default. Use M1–M5 degree controls and M6 percent-open gripper control.
-- Simulator + Robot: connect, verify calibration and explicitly arm; send complete six-motor targets. Disarm on disconnect or fault; manually rearm.
-- Orbit, Pan, Zoom, Front, Side, Top and Reset control the right-side 3D viewport. All motor and object controls stay on the left.
+- Select **Simulator** or **Real Robot** in the top bar. Simulator is the offline default. In Real Robot mode, connect, verify calibration and explicitly arm before sending targets. Rearm manually after disconnect or fault. Use **Exit** to close the client.
+- The viewport opens in **Front** view. Use **Orbit**, **Pan**, the mouse wheel or the **Zoom in** and **Zoom out** magnifying glasses. The large plus zooms in and the small plus zooms out. **Reset** returns to Front view. Drag the divider to adjust the viewport width.
 - Connection & Status is at the top of the left sidebar. Set the host and port there and click Connect. Right-click the panel for Arm, Disarm, and Reset Fault.
 - Check any combination of Cube, Ball, Cylinder and Block to add one of each chosen shape. Uncheck a shape to remove it. Object changes can disarm synchronization and send no motor targets.
-- The viewport has a black background and a visible floor. The Resolution menu under Viewport offers six presets from Very Low to Very High. `ARM_RENDER_WIDTH` sets the closest startup preset.
+- The **Resolution** menu under **Viewport** offers six presets from Very Low to Very High. `ARM_RENDER_WIDTH` sets the closest startup preset. Under **Viewport**, choose **Floor color**, enable **Checkerboard floor**, and use **Square size** to select 100% through 10% of the original tile width in steps of 10%.
+
+- On a touchscreen, touch anywhere on a motor or Speed slider and drag to adjust it. Each motor also has a numeric field and a reset button. In the default simulation calibration, M1 has a front-facing home at 0° and a range of −180° to +180°.
 
 - Each slider shows its motion and units. M1 turns left or right, M2–M4 tilt up or down, and M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving M5 left turns it clockwise and moving it right turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
 
