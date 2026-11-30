@@ -1,5 +1,7 @@
 # Windows 11 client
 
+See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md) for the model menu, object catalog and simulator camera workflow.
+
 From any working directory in PowerShell, launch the client with:
 
 ```powershell
@@ -18,11 +20,15 @@ Use the sliders, numeric inputs and individual reset buttons to set motor target
 
 The **Motor Controls** sliders show the motion and units. M1 turns left or right. M2–M4 tilt up or down. M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving the M5 slider left decreases the angle and turns it clockwise, and moving it right increases the angle and turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
 
-In **Objects (Simulator)**, check a shape to add one instance and uncheck it to remove it. Multiple shapes can be present at once. Grasping uses a limited fixed constraint after both jaws contact the same object during closure. Opening releases it. Simulated contacts are shown in **Connection & Status** at the top of the sidebar.
+In **Objects (Simulator)**, drag a tile onto a clear spot on the terrain or click it for automatic placement. The four-column library scrolls through 35 profiles from `objects_db/index.json`. Drag an instance to move it. The blue outline stays for 10 seconds after release, during which the trash button can delete the selected instance. **Scene → Reset virtual objects** clears the scene. The starred tiles use provisional geometry. Camera observations in **Real Robot** are read-only. Simulated contacts are shown in **Robot Status**.
+
+While an object is highlighted, a line from the robot base shows its tabletop X and Y in millimeters. Use the **Grab** icon next to **Run** to pick up and lift the selected object in Simulator mode. Grab tries a straight-down approach first, then an angled approach if needed. If the pose is unreachable or the arm contacts an obstacle, pickup stops and Robot Status shows the reason. Use **Ungrab** to open the gripper and release the object.
+
+In **Viewport**, use **Terrain size** beside **Square size** to choose 0.5×, 1×, 1.5×, or 2× the modeled arm length. Side lengths round up to a multiple of 100 mm. If an object would overlap a marker or fall outside the smaller terrain, move it before resizing.
 
 Both apps read `python/.env` through the shared `robotic_arm` library. Edit `SERVER_HOST` and `SERVER_PORT` there or use the connection panel. Set `ARM_TOKEN` in the process environment. Use `ARM_SCHEME=wss` for a TLS server with a trusted certificate. Set `ROBOT_ENV_PATH` for an alternate absolute shared file path and `ARM_CONFIG` for commissioned motor calibration. The peers must match on motion defaults and calibration.
 
-Select **Real Robot** in the top bar. With `AUTO_SYNC=true` and a token set, the client starts the connection and checks the peer configuration. Use **Connect** for a manual connection. Right-click **Connection & Status** and choose **Arm**, then click **Run**. The same menu provides **Disarm** and **Reset Fault**. **Pause** and **Stop** also disarm the server. An emergency stop latches and requires **Reset Fault** before rearming. Faults, stale responses and disconnects inhibit synchronized movement. Scene edits disarm synchronization when needed and issue no motor targets.
+Select **Real Robot** in the top bar. With `AUTO_SYNC=true` and a token set, the client starts the connection and checks the peer configuration. Use **Connect** for a manual connection. Right-click **Robot Status** and choose **Arm**, then click **Run**. The same menu provides **Disarm** and **Reset Fault**. **Pause** and **Stop** also disarm the server. An emergency stop latches and requires **Reset Fault** before rearming. Faults, stale responses and disconnects inhibit synchronized movement. Scene edits disarm synchronization when needed and issue no motor targets.
 
 **Record** starts capture. **Save Recording** opens the JSON save dialog. **Replay** loads a validated recording and **Run** plays it. The client asks for authorization before playing a recording on an armed controller. For simulation preview, select **Simulator** in the top bar.
 

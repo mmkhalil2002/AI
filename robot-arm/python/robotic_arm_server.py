@@ -15,10 +15,11 @@ from robotic_arm.settings import load_settings
 
 
 class ArmServer:
-    def __init__(self, controller, token):
+    def __init__(self, controller, token, tracking=None):
         self.controller = controller
         self.token = f"Bearer {token}".encode()
         self.owner = None
+        self.tracking = tracking
 
     def authenticate(self, connection, request):
         headers = request.headers.get_all("Authorization")
@@ -32,6 +33,7 @@ class ArmServer:
             return
         self.owner = connection
         previous = 0
+        previous_camera = -1
         loop = asyncio.get_running_loop()
         try:
             async for raw in connection:
@@ -51,6 +53,10 @@ class ArmServer:
                 except (ValueError, UnicodeError, RecursionError) as exc:
                     response["error"] = str(exc)
                 response.update(self.controller.status())
+                if self.tracking and response["accepted"]:
+                    camera = self.tracking.snapshot(previous_camera)
+                    response["object_tracking"] = camera
+                    previous_camera = camera["sequence"]
                 await connection.send(json.dumps(response))
         finally:
             self.controller.disconnected()
@@ -94,13 +100,22 @@ def main():
     if os.environ.get("ARM_TLS_CERT"):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(os.environ["ARM_TLS_CERT"], os.environ["ARM_TLS_KEY"])
-    arm = RobotArm(mode=settings.server_mode, config=config, settings=settings)
+    def camera_factory(shared):
+        if not shared.object_auto_sync or not shared.camera_file.is_file():
+            return None
+        from robotic_arm.usb_tracking import USBTracking
+
+        return USBTracking(shared)
+
+    arm = RobotArm(mode=settings.server_mode, config=config, settings=settings, tracking_factory=camera_factory)
     try:
         controller = Controller(config, None, watchdog, arm=arm)
     except StartupError as exc:
         raise SystemExit(f"Server startup: {exc}") from exc
     try:
-        asyncio.run(ArmServer(controller, token).run(settings.bind, settings.port, tls))
+        asyncio.run(ArmServer(controller, token, arm.tracker).run(settings.bind, settings.port, tls))
+    except (ImportError, OSError, ValueError, KeyError) as exc:
+        raise SystemExit(f"Camera/server startup: {exc}") from exc
     finally:
         arm.stop_robot()
 

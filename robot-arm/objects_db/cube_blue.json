@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "cube_blue",
+  "name": "Blue Cube",
+  "shape": "cube",
+  "color": {
+    "name": "blue",
+    "hex": "#315EC5"
+  },
+  "dimensions_mm": {
+    "length": 18,
+    "width": 18,
+    "height": 18
+  },
+  "image": "images/cube_blue.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

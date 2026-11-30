@@ -104,7 +104,12 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
 
         config = load_config()
         controller = Controller(config, MockBackend(), .5)
-        app = ArmServer(controller, "a-shared-test-token")
+        tracker = Mock()
+        tracker.snapshot.side_effect = lambda after: {
+            "sequence": 1, "status": "Calibrated", "objects": [],
+            **({"preview_jpeg": "testing"} if after < 1 else {}),
+        }
+        app = ArmServer(controller, "a-shared-test-token", tracker)
         async with serve(app.handle, "127.0.0.1", 0, process_request=app.authenticate) as server:
             port = server.sockets[0].getsockname()[1]
             address = f"ws://127.0.0.1:{port}"
@@ -119,7 +124,10 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
 
                 hello = await request(1, "hello")
                 self.assertEqual(hello["motion_digest"], controller.arm.readiness.digest)
-                self.assertFalse((await request(2, "move", motors=home(config), speed_percent=30))["accepted"])
+                self.assertEqual(hello["object_tracking"]["preview_jpeg"], "testing")
+                rejected = await request(2, "move", motors=home(config), speed_percent=30)
+                self.assertFalse(rejected["accepted"])
+                self.assertNotIn("object_tracking", rejected)
                 self.assertFalse((await request(3, "arm", calibration=fingerprint(config),
                                                 motion_digest="mismatch"))["accepted"])
                 self.assertTrue((await request(4, "arm", calibration=fingerprint(config),
@@ -127,6 +135,8 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
                 response = await request(5, "move", motors=home(config), speed_percent=30)
                 self.assertTrue(response["accepted"])
                 self.assertEqual(response["accepted_targets"], home(config))
+                self.assertEqual(response["object_tracking"]["sequence"], 1)
+                self.assertNotIn("preview_jpeg", response["object_tracking"])
                 self.assertFalse((await request(6, "move", motors={"M1": 0}, speed_percent=30))["accepted"])
             for _ in range(20):
                 if controller.state == "disarmed":

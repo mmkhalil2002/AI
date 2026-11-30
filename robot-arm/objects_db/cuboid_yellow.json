@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "cuboid_yellow",
+  "name": "Yellow Cuboid",
+  "shape": "cuboid",
+  "color": {
+    "name": "yellow",
+    "hex": "#E4C52D"
+  },
+  "dimensions_mm": {
+    "length": 22,
+    "width": 18,
+    "height": 18
+  },
+  "image": "images/cuboid_yellow.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

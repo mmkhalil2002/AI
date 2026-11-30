@@ -1,5 +1,7 @@
 # Raspberry Pi 5 server on Ubuntu 24.04
 
+See [Object tracking](README_OBJECT_TRACKING.md) for USB calibration and WebSocket observations. The included profiles support camera commissioning in mock mode. Physical output remains blocked while verified model geometry is pending.
+
 ```bash
 sudo apt install python3-venv i2c-tools
 sh /path/to/robot-arm/config/run-server-ubuntu.sh

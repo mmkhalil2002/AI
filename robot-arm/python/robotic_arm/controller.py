@@ -5,6 +5,10 @@ from .protocol import fingerprint, home
 
 class Controller:
     def __init__(self, config, backend, watchdog, *, arm=None):
+        """Start and own the arm used to serve validated protocol commands.
+
+        The controller starts disarmed. The watchdog interval is in seconds.
+        """
         self.config = config
         self.arm = arm or RobotArm(mode="mock" if backend.kind == "mock" else "hardware",
                                    config=config, backend=backend)
@@ -17,6 +21,11 @@ class Controller:
         self.accepted_targets = None
 
     def status(self):
+        """Return the state, calibration digests and available backend output telemetry.
+
+        Mock targets and PWM outputs describe commands. The server has no measured position feedback
+        here.
+        """
         return {"state": self.state, "fault": self.fault, "backend": self.backend.kind,
                 "controller_online": self.backend.online, "address": self.config["address"],
                 "measured_positions": None, "accepted_targets": self.accepted_targets,
@@ -25,6 +34,11 @@ class Controller:
                 "calibration": fingerprint(self.config), "motion_digest": self.arm.readiness.digest}
 
     def halt(self, state="disarmed", fault=None):
+        """Inhibit output and enter the requested state with an optional fault message.
+
+        Convert failures to disable outputs into a fault report while retaining an emergency-stop
+        latch.
+        """
         try:
             if state == "emergency_stop":
                 self.arm.emergency_stop()
@@ -39,11 +53,18 @@ class Controller:
         self.state, self.fault = state, fault
 
     def disconnected(self):
+        """Halt an armed controller when its owner disconnects."""
         if self.state == "armed":
             self.halt()
 
     def execute(self, message, now):
+        """Apply a validated command at a monotonic time expressed in seconds.
+
+        Expire stale arming before processing the command. Refresh the watchdog only when handling
+        succeeds.
+        """
         command = message["command"]
+        # Check expiry before treating an incoming command as a new heartbeat.
         if self.state == "armed" and now - self.last_seen >= self.watchdog:
             self.halt("fault", "Watchdog expired")
         if command == "emergency_stop":
@@ -72,9 +93,14 @@ class Controller:
                 raise ValueError("Motion requires an armed controller with a live heartbeat")
             self.arm._submit_wire(message["motors"], message["speed_percent"])
             self.accepted_targets = dict(message["motors"])
+        # A rejected command never refreshes the watchdog.
         self.last_seen = now
 
     def tick(self, now, elapsed):
+        """Check the watchdog and advance an armed trajectory by the elapsed seconds.
+
+        Halt on watchdog expiration or backend communication failure.
+        """
         if self.state != "armed":
             return
         if now - self.last_seen >= self.watchdog:

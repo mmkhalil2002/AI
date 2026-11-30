@@ -9,6 +9,10 @@ class PyBulletBackend:
     online = True
 
     def __init__(self, client, body, joints, config):
+        """Attach position control to an existing PyBullet client, robot body and joint map.
+
+        Require all six logical motors and the mirrored gripper jaw.
+        """
         from pybullet import POSITION_CONTROL
 
         if not {*MOTORS, "M6_mirror"} <= joints.keys():
@@ -18,9 +22,16 @@ class PyBulletBackend:
         self.applied = None
 
     def joint_targets(self, position):
+        """Yield the joint index, target and speed in PyBullet units plus a gripper flag.
+
+        Convert degrees to radians for rotary joints and opening percentage to meters for the two
+        jaws.
+        """
         for name, index in self.joints.items():
             gripper = name in ("M6", "M6_mirror")
             motor = self.config["motors"]["M6" if gripper else name]
+            # Both jaw joints use the same opening command, with opposing directions provided by the
+            # URDF.
             if gripper:
                 travel = self.config["jaw_travel_m"]
                 target = position["M6"] * travel / 100
@@ -31,6 +42,10 @@ class PyBulletBackend:
             yield index, target, velocity, gripper
 
     def write(self, position, initialize=False):
+        """Apply position-control targets to all joints and remember the submitted wire pose.
+
+        Initializing additionally sets the pose immediately before applying motor control.
+        """
         for index, target, velocity, gripper in self.joint_targets(position):
             if initialize:
                 self.client.resetJointState(self.body, index, target)
@@ -39,6 +54,8 @@ class PyBulletBackend:
         self.applied = dict(position)
 
     def validate_pose(self, position):
+        # Collision probing temporarily changes joints and bodies, so preserve the full physics state.
+        """Test a proposed pose for significant penetration, then restore the original physics state."""
         state = self.client.saveState()
         try:
             for index, target, _, _ in self.joint_targets(position):
@@ -53,11 +70,14 @@ class PyBulletBackend:
             self.client.performCollisionDetection()
 
     def disable(self):
+        """Hold the currently measured simulator pose and clear the applied target record."""
         position = self.measured()
         self.write(position)
         self.applied = None
 
     def measured(self):
+        """Return measured joint positions in wire coordinates, with angles in degrees and M6 as percent open.
+        """
         values = {name: self.client.getJointState(self.body, self.joints[name])[0] for name in MOTORS}
         return {name: math.degrees(value) if name != "M6" else value * 100 / self.config["jaw_travel_m"]
                 for name, value in values.items()}

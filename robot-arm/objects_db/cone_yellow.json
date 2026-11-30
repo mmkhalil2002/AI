@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "cone_yellow",
+  "name": "Yellow Cone",
+  "shape": "cone",
+  "color": {
+    "name": "yellow",
+    "hex": "#E4C52D"
+  },
+  "dimensions_mm": {
+    "diameter": 20,
+    "height": 20
+  },
+  "image": "images/cone_yellow.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

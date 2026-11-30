@@ -1,19 +1,24 @@
 """PyBullet scene, camera and two-jaw grasp approximation."""
 import math
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import pybullet as pb
 
-from robotic_arm import RobotArm
+from robotic_arm import MotionError, RobotArm
 from robotic_arm.backends.pybullet import PyBulletBackend
-from robotic_arm.protocol import ROOT, home, number
+from robotic_arm.object_profiles import SHAPES as PROFILE_SHAPES
+from robotic_arm.protocol import ROOT, number
+from robotic_arm.profiles import build_urdf, load_profile, workspace
+from robotic_arm.settings import load_settings
 
 SHAPES = {
-    "Cube": ((.055, .055, .055), (.04, .35, .96)),
-    "Ball": ((.055, .055, .055), (1, .42, .03)),
-    "Cylinder": ((.055, .055, .07), (.12, .75, .13)),
-    "Block": ((.085, .044, .04), (.84, .08, .08)),
+    "Cube": ((.030, .030, .030), (.04, .35, .96)),
+    "Ball": ((.030, .030, .030), (1, .42, .03)),
+    "Cylinder": ((.025, .025, .040), (.12, .75, .13)),
+    "Block": ((.040, .020, .025), (.84, .08, .08)),
 }
 
 FLOOR_COLORS = {
@@ -28,43 +33,192 @@ FLOOR_COLORS = {
 
 
 class Simulator:
+    terrain_top = 0
+    terrain_thickness = .030
+
     def __init__(self, config, settings=None):
         from pybullet_utils.bullet_client import BulletClient
+        settings = settings or replace(load_settings(), model_id="assembly_demo", tracking_enabled=False)
+        profile = load_profile(settings.models_dir, settings.model_id)
+        self.side_mm, self.tags_mm = workspace(profile, settings.terrain_step, settings.terrain_margin,
+                                               settings.tag_size, settings.tag_margin, simulator=True)
+        self.tag_size_mm = settings.tag_size
+        self.legacy = settings.model_id == "assembly_demo"
         self.pb = BulletClient(connection_mode=pb.DIRECT)
         self.config = config
+        simulation_config = config
+        if not self.legacy:
+            motors = dict(config["motors"])
+            for name, maximum in (("M2", 90), ("M3", 110)):
+                motors[name] = {**motors[name], "max": max(maximum, motors[name]["max"])}
+            simulation_config = {**config, "motors": motors}
         self.pb.setGravity(0, 0, -9.81)
         self.pb.setTimeStep(1/240)
         self.pb.setAdditionalSearchPath(str(ROOT / "models"))
-        self.robot = self.pb.loadURDF("robotic_arm.urdf", useFixedBase=True,
-                                      flags=pb.URDF_USE_SELF_COLLISION)
-        self.joints = {self.pb.getJointInfo(self.robot, i)[1].decode(): i
-                       for i in range(self.pb.getNumJoints(self.robot))}
-        backend = PyBulletBackend(self.pb, self.robot, self.joints, config)
-        self.arm = RobotArm("simulator", config, backend=backend, settings=settings)
+        template = ROOT / "models" / "robotic_arm.urdf"
         try:
-            self.arm.start_robot()
+            if self.legacy:
+                self.robot = self.pb.loadURDF(str(template), useFixedBase=True,
+                                              flags=pb.URDF_USE_SELF_COLLISION)
+            else:
+                with TemporaryDirectory() as directory:
+                    urdf = Path(directory) / "arm.urdf"
+                    travel = build_urdf(profile, template, urdf, config["jaw_travel_m"],
+                                        joint_maxima={name: motors[name]["max"] for name in ("M2", "M3")})
+                    self.robot = self.pb.loadURDF(str(urdf), useFixedBase=True,
+                                                  flags=pb.URDF_USE_SELF_COLLISION)
         except Exception:
             self.pb.disconnect()
             raise
-        initial = settings.initial_targets(config) if settings is not None else home(config)
-        self.arm._seed(initial)
+        self.joints = {self.pb.getJointInfo(self.robot, i)[1].decode(): i
+                       for i in range(self.pb.getNumJoints(self.robot))}
+        backend_config = config if self.legacy else {**simulation_config, "jaw_travel_m": travel}
+        backend = PyBulletBackend(self.pb, self.robot, self.joints, backend_config)
+        self.arm = RobotArm("simulator", simulation_config, backend=backend, settings=settings,
+                            tracking_factory=self.create_tracker)
+        self.arm.select_scene_model = self.select_model
         self.last_target = None
         self.remainder = 0
         self.objects = {}
+        self.object_shapes = {}
+        self.selected_object = None
+        self.dragged_object = None
+        self.observation_bodies = {}
         self.next_object = 1
         self.grasp = None
-        ground = [2, 2, .01]
-        floor = self.pb.createCollisionShape(pb.GEOM_BOX, halfExtents=ground)
-        surface = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=ground, rgbaColor=FLOOR_COLORS["Slate Blue"])
-        self.floor = self.pb.createMultiBody(baseCollisionShapeIndex=floor, baseVisualShapeIndex=surface,
-                                            basePosition=[0, 0, -.011])
+        self.grasp_opening = None
+        self.grasp_request = settings.initial_targets(config)["M6"]
+        self.grasp_closing = False
+        self.grasp_target = None
+        half = self.side_mm / 2000
+        border = max(.055, self.side_mm * .00006)
+        self.floor = self.create_surface(half, self.terrain_thickness, self.terrain_top)
+        self.backdrop = self.create_surface(half + border, .014, self.terrain_top - self.terrain_thickness)
         self.floor_textures = {}
+        self.floor_color = "Slate Blue"
         self.floor_checkerboard = False
         self.floor_square_size = 100
-        self.pose(initial, initialize=True)
+        self.tracking_error = ""
+        self.arm.object_scene = self
+        try:
+            self.arm.start_robot()
+            self.pose(settings.initial_targets(config), initialize=True)
+        except Exception:
+            self.close()
+            raise
+
+    @property
+    def tracking(self):
+        return self.arm.tracker
+
+    def create_tracker(self, settings):
+        try:
+            from robotic_arm.tracking import VirtualTracking
+
+            return VirtualTracking(self, settings)
+        except ImportError as exc:
+            self.tracking_error = str(exc)
+            return None
+
+    def close(self):
+        try:
+            self.arm.stop_robot()
+        finally:
+            self.pb.disconnect()
+
+    def create_surface(self, half_side, thickness, top):
+        extents = [half_side, half_side, thickness / 2]
+        collision = self.pb.createCollisionShape(pb.GEOM_BOX, halfExtents=extents)
+        visual = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=extents, rgbaColor=FLOOR_COLORS["Slate Blue"])
+        return self.pb.createMultiBody(baseCollisionShapeIndex=collision, baseVisualShapeIndex=visual,
+                                       basePosition=[0, 0, top - thickness / 2])
+
+    def select_model(self, model_id):
+        if self.arm.settings.model_id == model_id:
+            return
+        replacement = Simulator(self.config, replace(self.arm.settings, model_id=model_id))
+        try:
+            for object_id, item in self.objects.items():
+                position, orientation = self.pb.getBasePositionAndOrientation(item["body"])
+                rotation = tuple(map(math.degrees, self.pb.getEulerFromQuaternion(orientation)))
+                replacement.put(item["name"], item["size"], item["mass"], item["friction"],
+                                item["color"], position, rotation, object_id)
+                if "profile_id" in item:
+                    replacement.objects[object_id]["profile_id"] = item["profile_id"]
+            replacement.next_object = self.next_object
+            replacement.set_floor_color(self.floor_color)
+            replacement.set_floor_square_size(self.floor_square_size)
+            replacement.set_floor_checkerboard(self.floor_checkerboard)
+        except Exception:
+            replacement.close()
+            raise
+        previous_arm = self.arm
+        self.close()
+        self.__dict__.update(replacement.__dict__)
+        previous_arm.__dict__.clear()
+        previous_arm.__dict__.update(replacement.arm.__dict__)
+        self.arm = previous_arm
+        self.arm.object_scene = self
+        self.arm.select_scene_model = self.select_model
+        self.arm.tracking_factory = self.create_tracker
+        if self.tracking:
+            self.tracking.scene = self
 
     def set_floor_color(self, name):
-        self.pb.changeVisualShape(self.floor, -1, rgbaColor=FLOOR_COLORS[name])
+        for body in (self.floor, self.backdrop):
+            self.pb.changeVisualShape(body, -1, rgbaColor=FLOOR_COLORS[name])
+        self.floor_color = name
+
+    def terrain_sizes(self):
+        dimensions = self.arm.get_robot_dimensions()
+        length = sum(dimensions[name] for name in ("upper_arm_length", "forearm_length", "wrist_to_grip"))
+        return tuple(100 * math.ceil(length * factor / 100) for factor in (.5, 1, 1.5, 2))
+
+    def resize_terrain(self, side_mm):
+        if side_mm == self.side_mm:
+            return
+        if side_mm not in self.terrain_sizes():
+            raise ValueError("Choose a terrain size based on the arm length")
+        if self.dragged_object is not None or self.grasp or self.grasp_target is not None:
+            raise ValueError("Finish moving or holding the object before resizing the terrain")
+        settings = self.arm.settings
+        dims = self.arm.get_robot_dimensions()
+        half = side_mm / 2000
+        base = max(dims["base_width"], dims["base_depth"]) / 2
+        margin = min(max(settings.tag_margin, 25), side_mm / 8)
+        tag_size = min(settings.tag_size, side_mm / 2 - base - margin - 2)
+        if tag_size <= 0:
+            raise ValueError("This terrain size leaves no room for the base and camera markers")
+        edge = side_mm / 2 - tag_size / 2 - margin
+        tags = ((-edge, -edge), (edge, -edge), (edge, edge), (-edge, edge))
+        for item in self.objects.values():
+            bounds = self.pb.getAABB(item["body"])
+            if not self.footprint_fits(bounds, half, tags, tag_size / 2000):
+                raise ValueError("Move objects away from the new terrain edges and marker positions before resizing")
+
+        floor = self.create_surface(half, self.terrain_thickness, self.terrain_top)
+        border = max(.055, side_mm * .00006)
+        backdrop = self.create_surface(half + border, .014, self.terrain_top - self.terrain_thickness)
+        previous_layout = self.side_mm, self.tags_mm, self.tag_size_mm
+        self.side_mm, self.tags_mm, self.tag_size_mm = side_mm, tags, tag_size
+        previous_tracker = self.tracking
+        try:
+            tracker = self.create_tracker(settings) if previous_tracker else None
+        except Exception:
+            self.side_mm, self.tags_mm, self.tag_size_mm = previous_layout
+            self.pb.removeBody(floor)
+            self.pb.removeBody(backdrop)
+            raise
+        if previous_tracker:
+            tracker.tilt_deg = previous_tracker.tilt_deg
+            tracker.paused = previous_tracker.paused
+            previous_tracker.close()
+            self.arm.tracker = tracker
+        self.pb.removeBody(self.floor)
+        self.pb.removeBody(self.backdrop)
+        self.floor, self.backdrop = floor, backdrop
+        self.set_floor_color(self.floor_color)
+        self._update_floor_texture()
 
     def set_floor_checkerboard(self, enabled):
         self.floor_checkerboard = enabled
@@ -91,7 +245,8 @@ class Simulator:
                 path = Path(directory) / "floor.tga"
                 path.write_bytes(header + pixels)
                 self.floor_textures[percent] = self.pb.loadTexture(str(path))
-        self.pb.changeVisualShape(self.floor, -1, textureUniqueId=self.floor_textures[percent])
+        for body in (self.floor, self.backdrop):
+            self.pb.changeVisualShape(body, -1, textureUniqueId=self.floor_textures[percent])
 
     def pose(self, positions, initialize=False):
         self.arm.backend.write(positions, initialize=initialize)
@@ -104,6 +259,9 @@ class Simulator:
         if self.last_target != snapshot:
             self.arm._submit_wire(goal, speed)
             self.last_target = snapshot
+        if not self.legacy and goal["M6"] != self.grasp_request:
+            self.grasp_closing = goal["M6"] < self.grasp_request
+            self.grasp_request = goal["M6"]
         # The camera can take longer than one timer interval. Catch up in bounded
         # physics steps so rendering delays do not reduce the arm to a crawl.
         interval = 1/240
@@ -113,7 +271,10 @@ class Simulator:
         for _ in range(steps):
             self.arm.advance(interval)
             self.pb.stepSimulation()
-        self.update_grasp(goal["M6"])
+            if not self.legacy and (self.grasp or self.grasp_closing):
+                self.update_grasp(goal["M6"])
+        if self.legacy:
+            self.update_grasp(goal["M6"])
 
     def collision_status(self):
         contacts = self.pb.getContactPoints(bodyA=self.robot)
@@ -122,7 +283,7 @@ class Simulator:
             other = contact[2]
             if other == self.robot:
                 labels.add("self")
-            elif other == self.floor and contact[3] != -1:
+            elif other in (self.floor, self.backdrop) and contact[3] != -1:
                 labels.add("floor")
             elif other in {obj["body"] for obj in self.objects.values()}:
                 labels.add("object")
@@ -130,15 +291,21 @@ class Simulator:
 
     def update_grasp(self, opening):
         if self.grasp:
-            if opening >= 65:
+            if (self.legacy and opening >= 65 or not self.legacy and not self.grasp_closing
+                    and opening > self.grasp_opening + 2):
                 self.release()
             return
-        if opening >= 55:
+        if self.legacy and opening >= 55 or not self.legacy and not self.grasp_closing:
             return
         left, right = [self.joints[name] for name in ("M6", "M6_mirror")]
+        left_contacts = {contact[2] for contact in self.pb.getContactPoints(self.robot, linkIndexA=left)}
+        right_contacts = {contact[2] for contact in self.pb.getContactPoints(self.robot, linkIndexA=right)}
+        between_jaws = left_contacts & right_contacts
         for object_id, item in self.objects.items():
+            if object_id == self.dragged_object or self.grasp_target is not None and object_id != self.grasp_target:
+                continue
             body = item["body"]
-            if not all(self.pb.getContactPoints(self.robot, body, linkIndexA=jaw) for jaw in (left, right)):
+            if body not in between_jaws:
                 continue
             wrist = self.joints["M5"]
             parent = self.pb.getLinkState(self.robot, wrist)[:2]
@@ -149,24 +316,306 @@ class Simulator:
                                                   parentFrameOrientation=relative[1])
             self.pb.changeConstraint(constraint, maxForce=12)
             self.grasp = object_id, constraint
+            if not self.legacy:
+                self.grasp_opening = self.arm.backend.measured()["M6"]
             break
 
     def release(self):
         if self.grasp:
             self.pb.removeConstraint(self.grasp[1])
             self.grasp = None
+            self.grasp_opening = None
 
-    def add(self, name):
-        size, color = SHAPES[name]
-        for slot in range(70):
-            position = (-.43 + (slot % 7) * .16, -.26 - (slot // 7) * .16, size[2]/2 + .005)
-            if all(math.dist(position[:2], self.pb.getBasePositionAndOrientation(o["body"])[0][:2])
-                   > .065 + max(o["size"])/2 for o in self.objects.values()):
-                return self.put(name, size, .065, .8, color, position, (0, 0, 0))
+    def grip_profile(self, profile, x_mm, y_mm):
+        return self.finish_pickup(self.iter_grip_profile(profile, x_mm, y_mm))
+
+    @staticmethod
+    def finish_pickup(motion):
+        try:
+            while True:
+                next(motion)
+        except StopIteration as complete:
+            return complete.value
+
+    def iter_grip_profile(self, profile, x_mm, y_mm):
+        if self.legacy or self.arm.fault or self.grasp or self.dragged_object is not None:
+            raise MotionError("Pickup requires a ready ROT3U simulator and free gripper")
+        x, y = (number(value, -self.side_mm / 2, self.side_mm / 2) / 1000 for value in (x_mm, y_mm))
+        matches = []
+        for key, item in self.objects.items():
+            if item.get("profile_id") != profile["id"]:
+                continue
+            position, orientation = self.pb.getBasePositionAndOrientation(item["body"])
+            if math.dist((x, y), position[:2]) <= .005:
+                matches.append((key, item, position, orientation))
+        if len(matches) != 1:
+            raise MotionError("Expected one matching object within 5 mm of the supplied location")
+        key, item, position, orientation = matches[0]
+        descent, lift, span, approach_height = self.plan_catalog_grasp(
+            profile["simulation_size_mm"], position, orientation, guide=True)
+        self.grasp_target = key
+        try:
+            retract = self.grasp_retraction_pose(approach_height)
+            if retract is not None:
+                yield from self.grasp_move(retract, item["body"], retracting=True)
+            for pose in descent:
+                yield from self.grasp_move(dict(pose, M6=100), item["body"])
+            yield from self.grasp_move(dict(descent[-1], M6=0), item["body"], closing=True)
+            if self.grasp is None or self.grasp[0] != key:
+                raise MotionError("Both jaws did not contact the target")
+            for pose in lift:
+                yield from self.grasp_move(dict(pose, M6=self.grasp_opening), item["body"])
+        except (MotionError, GeneratorExit):
+            self.grasp_closing = False
+            measured = self.measured_simulation()
+            motors = self.arm.config["motors"]
+            self.arm._seed({name: max(motors[name]["min"], min(motors[name]["max"], angle))
+                            for name, angle in measured.items()})
+            self.pose(self.arm._position)
+            self.last_target = None
+            raise
+        finally:
+            self.grasp_target = None
+        lifted_position, _ = self.pb.getBasePositionAndOrientation(item["body"])
+        return {"instance_id": key, "profile_id": profile["id"], "held": True,
+                "grasp_width_mm": span, "lift_mm": (lifted_position[2] - position[2]) * 1000}
+
+    def selected_object_in_grasp_range(self):
+        item = self.objects.get(self.selected_object)
+        if self.legacy or self.arm.fault or self.grasp or not item or "profile_id" not in item:
+            return False
+        position, orientation = self.pb.getBasePositionAndOrientation(item["body"])
+        try:
+            self.plan_catalog_grasp(tuple(value * 1000 for value in item["size"]), position, orientation)
+        except MotionError:
+            return False
+        return True
+
+    def plan_catalog_grasp(self, dimensions, position, orientation, *, guide=False):
+        roll, pitch, object_yaw = self.pb.getEulerFromQuaternion(orientation)
+        if max(abs(roll), abs(pitch)) > math.radians(8):
+            raise MotionError("Pickup requires the object's normal resting orientation")
+        width, length, height = dimensions
+        span = min(width, length)
+        capacity = self.arm.get_gripper_capacity()["max_gap_mm"]
+        if span + 2 * self.arm.settings.open_clearance > capacity:
+            raise MotionError("Object is too wide for the modeled jaw opening and clearance")
+        grasp_height = height / 2000
+        if abs(position[2] - grasp_height) > .004:
+            raise MotionError("Pickup requires an object resting on the tabletop")
+        axis_angles = [object_yaw + offset for dimension, offset in ((width, 0), (length, math.pi / 2))
+                       if dimension == span]
+        clearance = self.arm.settings.approach_clearance / 1000
+        approach_height = grasp_height + clearance
+        # Preflight both the descent and the higher lift before issuing any motion.
+        heights = [approach_height + (grasp_height - approach_height) * i / 4 for i in range(5)]
+        descent_count = len(heights)
+        heights.extend(approach_height + clearance * i / 4 for i in range(1, 9))
+        try:
+            poses = [self.vertical_grasp_pose(position[:2], z, axis_angles) for z in heights]
+        except MotionError as exc:
+            tilted = self.angled_grasp_path(position[:2], heights, object_yaw, width, length, capacity)
+            if tilted is None:
+                radius = math.hypot(*position[:2]) * 1000
+                reachable = self.grasp_radius_range_mm(heights) if guide else None
+                if reachable:
+                    low, high = reachable
+                    raise MotionError(f"Pickup is out of reach at {radius:.0f} mm. "
+                                      f"For a straight-down pickup, move it {low}–{high} mm from the base.") from exc
+                raise
+            poses, span = tilted
+        descent = poses[:descent_count]
+        lift = list(reversed(descent[:-1])) + poses[descent_count:]
+        return descent, lift, span, approach_height
+
+    def grasp_retraction_pose(self, clearance_height):
+        grip = self.arm.get_robot_dimensions()["wrist_to_grip"] / 1000
+        finger = grip - min(.012, grip / 3)
+        _, _, _, _, wrist, rotation = self.pb.getLinkState(self.robot, self.joints["M5"],
+                                                            computeForwardKinematics=True)
+        tip, _ = self.pb.multiplyTransforms(wrist, rotation, (0, 0, finger), (0, 0, 0, 1))
+        if tip[2] >= clearance_height:
+            return None
+        motors = self.arm.config["motors"]
+        pose = {name: max(motors[name]["min"], min(motors[name]["max"], angle))
+                for name, angle in self.measured_simulation().items()}
+        shoulder = pose["M2"]
+        pose["M2"] -= math.copysign(min(abs(shoulder), 15), shoulder)
+        return pose
+
+    def grasp_radius_range_mm(self, heights):
+        dims = self.arm.get_robot_dimensions()
+        reach = sum(dims[name] for name in ("upper_arm_length", "forearm_length", "wrist_to_grip"))
+        reachable = []
+        for radius in range(1, math.ceil(reach) + 1):
+            try:
+                for height in heights:
+                    self.vertical_grasp_pose((-radius / 1000, 0), height, (0,))
+            except MotionError:
+                continue
+            reachable.append(radius)
+        if reachable:
+            return reachable[0], reachable[-1]
+        return None
+
+    def angled_grasp_path(self, xy, heights, object_yaw, width, length, capacity):
+        # At a tilted wrist, keep the jaws moving horizontally across the target.
+        closing_axis = math.atan2(xy[1], xy[0]) + math.pi / 2
+        angle = closing_axis - object_yaw
+        span = abs(width * math.cos(angle)) + abs(length * math.sin(angle))
+        if span + 2 * self.arm.settings.open_clearance > capacity:
+            return None
+        for pitch in (175, 185, 170, 190, 165, 195, 160, 200, 155, 205, 150, 210):
+            try:
+                return [self.vertical_grasp_pose(xy, z, (closing_axis,), tool_pitch=pitch)
+                        for z in heights], span
+            except MotionError:
+                continue
+        return None
+
+    def vertical_grasp_pose(self, xy, height, axes, *, tool_pitch=180):
+        dims = self.arm.get_robot_dimensions()
+        upper, fore, grip, shoulder = (dims[field] / 1000 for field in
+                                       ("upper_arm_length", "forearm_length", "wrist_to_grip", "shoulder_height"))
+        radial_offset = dims.get("shoulder_radial_offset", 0) / 1000
+        tilt = math.radians(tool_pitch)
+        radius = math.hypot(*xy) - radial_offset - grip * math.sin(tilt)
+        z = height - grip * math.cos(tilt) - shoulder
+        cosine = (radius**2 + z**2 - upper**2 - fore**2) / (2 * upper * fore)
+        if abs(cosine) > 1:
+            raise MotionError("Target is outside the straight-down grasp reach")
+        base = math.degrees(math.atan2(-xy[1], -xy[0]))
+        wrist_options = [(base - math.degrees(angle) + 90) % 180 - 90 for angle in axes]
+        wrist_roll = min(wrist_options, key=abs)
+        motors = self.arm.config["motors"]
+        for elbow in (math.acos(cosine), -math.acos(cosine)):
+            lift = math.atan2(radius, z) - math.atan2(fore * math.sin(elbow), upper + fore * math.cos(elbow))
+            shoulder_deg, elbow_deg = map(math.degrees, (lift, elbow))
+            pose = dict(M1=base, M2=shoulder_deg, M3=elbow_deg,
+                        M4=tool_pitch - shoulder_deg - elbow_deg, M5=wrist_roll)
+            if all(motors[name]["min"] <= angle <= motors[name]["max"] for name, angle in pose.items()):
+                return pose
+        raise MotionError("Straight-down approach exceeds the modeled joint limits")
+
+    def grasp_move(self, pose, target_body, *, closing=False, retracting=False):
+        jaws = {self.joints[name] for name in ("M6", "M6_mirror")}
+        existing_contacts = {}
+        if retracting:
+            self.pb.performCollisionDetection()
+            for contact in self.pb.getContactPoints(bodyA=self.robot):
+                other, link = contact[2:4]
+                if link in jaws and other in (self.floor, self.backdrop, target_body):
+                    key = other, link
+                    existing_contacts[key] = min(contact[8], existing_contacts.get(key, 0))
+        for _ in range(600):
+            self.step(pose, 60, 1 / 60)
+            touching = False
+            for contact in self.pb.getContactPoints(bodyA=self.robot):
+                other, link = contact[2:4]
+                expected = other == target_body and link in jaws and (closing or self.grasp)
+                if (other, link) in existing_contacts and contact[8] >= existing_contacts[other, link] - .002:
+                    expected = True
+                    touching |= contact[8] < -.001
+                if link >= 0 and contact[8] < -.001 and not expected:
+                    raise MotionError("Pickup stopped because the arm contacted an obstacle")
+            yield pose
+            if closing and self.grasp:
+                return
+            measured = self.measured_simulation()
+            if all(abs(measured[name] - value) < .5 for name, value in pose.items()
+                   if name != "M6" or not self.grasp):
+                if touching:
+                    raise MotionError("The gripper could not lift clear of its starting contact")
+                return
+        errors = ", ".join(f"{name} {measured[name] - value:+.1f}"
+                           for name, value in pose.items() if name != "M6" and abs(measured[name] - value) >= .5)
+        raise MotionError(f"Pickup motion did not reach its target ({errors or 'jaw motion stalled'})")
+
+    def add(self, name, size=None, mass=.065, color=None):
+        default_size, default_color = SHAPES[name]
+        size, color = size or default_size, color or default_color
+        half = self.side_mm / 2000
+        slots = [(x * .055, y * .055) for y in range(2, int(half / .055))
+                 for x in (2, -2, 3, -3, 1, -1, 0, 4, -4)]
+        if half <= .25:
+            slots = [(.04, .09), (-.04, .09), (.09, .015), (-.09, .015),
+                     (.04, -.09), (-.04, -.09), (.09, -.035), (-.09, -.035)]
+        for x, y in slots:
+            position = (x, y, size[2]/2 + .0005)
+            try:
+                return self.put(name, size, mass, .8, color, position, (0, 0, 0))
+            except ValueError:
+                continue
         raise ValueError("No free spawn slot")
 
+    def add_profile(self, profile, pose=None):
+        size = tuple(value / 1000 for value in profile["simulation_size_mm"])
+        rgb = profile["rgb"].lstrip("#")
+        color = tuple(int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        name = PROFILE_SHAPES[profile["shape"]]
+        instance = str(uuid4())
+        if pose is None:
+            dims = self.arm.get_robot_dimensions()
+            reach = sum(dims[key] for key in ("upper_arm_length", "forearm_length", "wrist_to_grip")) / 1000
+            limit = int(min(reach - max(size) / 2, self.side_mm / 2000) / .034)
+            xy = ((x * .034, y * .034) for y in (*range(2, limit + 1), *range(-2, -limit - 1, -1), 0, 1, -1)
+                  for x in range(-limit, limit + 1) if math.hypot(x, y) * .034 < reach - max(size) / 2)
+            candidates = ((x, y, size[2] / 2 + .001) for x, y in xy)
+        else:
+            try:
+                x, y = pose
+                candidates = ((number(x, -1900, 1900) / 1000,
+                               number(y, -1900, 1900) / 1000, size[2] / 2 + .001),)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Pose must contain X and Y in millimeters") from exc
+        for position in candidates:
+            try:
+                self.put(name, size, profile["simulation_mass_g"] / 1000,
+                         profile["simulation_friction"], color, position, (0, 0, 0), instance)
+            except ValueError:
+                if pose is not None:
+                    raise
+            else:
+                self.objects[instance]["profile_id"] = profile["id"]
+                return instance
+        raise ValueError("No free object placement within nominal reach")
+
+    def object_geometry(self, name, size, color):
+        if name == "Ball":
+            kind, common = pb.GEOM_SPHERE, {"radius": size[0] / 2}
+        elif name in ("Cylinder", "Horizontal cylinder"):
+            kind, common = pb.GEOM_CYLINDER, {"radius": size[0] / 2}
+        elif name in ("Cone", "Triangular prism"):
+            x, y, z = (value / 2 for value in size)
+            if name == "Cone":
+                ring = [(x * math.cos(i * math.tau / 24), y * math.sin(i * math.tau / 24), -z)
+                        for i in range(24)]
+                vertices = [*ring, (0, 0, z)]
+                faces = [(i, (i + 1) % 24, 24) for i in range(24)]
+                faces.extend((0, i + 1, i) for i in range(1, 23))
+            else:
+                vertices = [(a, depth, h) for depth in (-y, y) for a, h in ((-x, -z), (x, -z), (0, z))]
+                faces = [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1),
+                         (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]
+            return (self.pb.createCollisionShape(pb.GEOM_MESH, vertices=vertices),
+                    self.pb.createVisualShape(pb.GEOM_MESH, vertices=vertices,
+                                              indices=[i for face in faces for i in face], rgbaColor=(*color, 1)))
+        else:
+            kind, common = pb.GEOM_BOX, {"halfExtents": [value / 2 for value in size]}
+        collision, visual = {}, {}
+        if kind == pb.GEOM_CYLINDER:
+            length = size[1] if name == "Horizontal cylinder" else size[2]
+            collision["height"], visual["length"] = length, length
+            if name == "Horizontal cylinder":
+                orientation = self.pb.getQuaternionFromEuler((math.pi / 2, 0, 0))
+                collision["collisionFrameOrientation"] = orientation
+                visual["visualFrameOrientation"] = orientation
+        return (self.pb.createCollisionShape(kind, **common, **collision),
+                self.pb.createVisualShape(kind, rgbaColor=(*color, 1), **common, **visual))
+
     def put(self, name, size, mass, friction, color, position, rotation, object_id=None):
-        size = tuple(number(x, .015, .16) for x in size)
+        minimum, maximum = (.0001, 3.8) if isinstance(object_id, str) else (.015, .16)
+        size = tuple(number(x, minimum, maximum) for x in size)
         position = tuple(number(x, -1.9, 1.9) for x in position)
         rotation = tuple(number(x, -360, 360) for x in rotation)
         color = tuple(number(x, 0, 1) for x in color)
@@ -176,35 +625,115 @@ class Simulator:
         if (name in ("Cube", "Ball") and len(set(size)) != 1
                 or name == "Cylinder" and size[0] != size[1]):
             raise ValueError("Use equal cube/ball dimensions or equal cylinder width and depth")
-        if name == "Ball":
-            shape, props = pb.GEOM_SPHERE, {"radius": size[0]/2}
-        elif name == "Cylinder":
-            shape, props = pb.GEOM_CYLINDER, {"radius": size[0]/2}
+        shape_key = (name, size, color)
+        if not isinstance(object_id, str):
+            collision, appearance = self.object_geometry(name, size, color)
         else:
-            shape, props = pb.GEOM_BOX, {"halfExtents": [x/2 for x in size]}
-        geometry = {"height": size[2]} if name == "Cylinder" else {}
-        visual = {"length": size[2]} if name == "Cylinder" else {}
-        collision = self.pb.createCollisionShape(shape, **props, **geometry)
-        appearance = self.pb.createVisualShape(shape, rgbaColor=[*color, 1], **props, **visual)
+            if shape_key not in self.object_shapes:
+                self.object_shapes[shape_key] = self.object_geometry(name, size, color)
+            collision, appearance = self.object_shapes[shape_key]
         body = self.pb.createMultiBody(mass, collision, appearance, position,
                                        self.pb.getQuaternionFromEuler([math.radians(x) for x in rotation]))
-        bounds = self.pb.getAABB(body)
-        other_bodies = [o["body"] for key, o in self.objects.items() if key != object_id]
-        if (bounds[0][2] < -.002 or any(
-                all(bounds[0][i] < high[i] and bounds[1][i] > low[i] for i in range(3))
-                for low, high in (self.pb.getAABB(other) for other in other_bodies))):
+        if not self.valid_object_position(body, object_id):
             self.pb.removeBody(body)
-            raise ValueError("Object overlaps the floor or another object")
+            raise ValueError("Object is outside the tabletop or overlaps the floor, arm, markers or another object")
         self.pb.changeDynamics(body, -1, lateralFriction=friction)
         if object_id is None:
             object_id, self.next_object = self.next_object, self.next_object + 1
-        else:
+        elif object_id in self.objects:
             self.remove(object_id)
         self.objects[object_id] = dict(name=name, size=size, mass=mass, friction=friction,
                                        color=color, body=body)
         return object_id
 
+    def valid_object_position(self, body, object_id):
+        bounds = self.pb.getAABB(body)
+        other_bodies = [o["body"] for key, o in self.objects.items() if key != object_id]
+        half = self.side_mm / 2000
+        occupied = [self.pb.getAABB(self.robot, -1)]
+        occupied.extend(self.pb.getAABB(other) for other in other_bodies)
+        return (self.footprint_fits(bounds, half, self.tags_mm, self.tag_size_mm / 2000)
+                and not (bounds[0][2] < -.002 or isinstance(object_id, str) and self.pb.getClosestPoints(body, self.robot, 0)
+                or any(
+                all(bounds[0][i] < high[i] and bounds[1][i] > low[i] for i in range(3))
+                for low, high in occupied)))
+
+    @staticmethod
+    def footprint_fits(bounds, half, tags, tag_radius):
+        low, high = bounds
+        return (all(low[i] >= -half and high[i] <= half for i in (0, 1))
+                and not any(all(low[i] < coordinate / 1000 + tag_radius
+                                and high[i] > coordinate / 1000 - tag_radius
+                                for i, coordinate in enumerate(marker)) for marker in tags))
+
+    def select_instance(self, instance):
+        if instance is not None and (not isinstance(instance, (str, int)) or instance not in self.objects):
+            raise ValueError("Unknown virtual object")
+        self.selected_object = instance
+
+    def is_object_held(self, instance):
+        item = self.objects.get(instance)
+        return bool(item and (self.grasp and self.grasp[0] == instance or all(
+            self.pb.getContactPoints(self.robot, item["body"], linkIndexA=self.joints[jaw])
+            for jaw in ("M6", "M6_mirror"))))
+
+    def movable_object(self, instance):
+        if not isinstance(instance, (str, int)) or instance not in self.objects:
+            raise ValueError("Unknown virtual object")
+        if self.dragged_object != instance and self.is_object_held(instance):
+            raise ValueError("Release the grasped object first")
+        return self.objects[instance]
+
+    def begin_object_drag(self, instance):
+        if self.dragged_object is not None:
+            raise ValueError("An object is already being dragged")
+        item = self.movable_object(instance)
+        body = item["body"]
+        self.dragged_object = instance
+        self.drag_inertia = self.pb.getDynamicsInfo(body, -1)[2]
+        self.pb.changeDynamics(body, -1, mass=0)
+
+    def end_object_drag(self):
+        if self.dragged_object is not None:
+            item = self.objects[self.dragged_object]
+            self.pb.changeDynamics(item["body"], -1, mass=item["mass"], localInertiaDiagonal=self.drag_inertia)
+            self.dragged_object = None
+            if self.tracking:
+                self.tracking.invalidate()
+
+    def move_instance(self, instance, x_mm, y_mm):
+        body = self.movable_object(instance)["body"]
+        start, orientation = self.pb.getBasePositionAndOrientation(body)
+        velocity = self.pb.getBaseVelocity(body)
+        x, y = (number(value, -1900, 1900) / 1000 for value in (x_mm, y_mm))
+        low, _ = self.pb.getAABB(body)
+        rest_z = start[2] - low[2] + .001
+        count = max(1, math.ceil(math.dist(start[:2], (x, y)) / .004))
+        for step in range(1, count + 1):
+            t = step / count
+            self.pb.resetBasePositionAndOrientation(body, (start[0] + t * (x - start[0]),
+                                                            start[1] + t * (y - start[1]), rest_z), orientation)
+            if not self.valid_object_position(body, instance):
+                self.pb.resetBasePositionAndOrientation(body, start, orientation)
+                self.pb.resetBaseVelocity(body, *velocity)
+                raise ValueError("Object path is blocked or leaves the terrain")
+        self.pb.resetBaseVelocity(body, (0, 0, 0), (0, 0, 0))
+        if self.tracking and self.dragged_object is None:
+            self.tracking.invalidate()
+
+    def delete_instance(self, instance):
+        self.movable_object(instance)
+        if self.dragged_object == instance:
+            raise ValueError("Finish dragging before deleting")
+        self.remove(instance)
+        if self.tracking:
+            self.tracking.invalidate()
+
     def remove(self, object_id):
+        if self.dragged_object == object_id:
+            self.end_object_drag()
+        if self.selected_object == object_id:
+            self.selected_object = None
         if self.grasp and self.grasp[0] == object_id:
             self.release()
         self.pb.removeBody(self.objects.pop(object_id)["body"])
@@ -213,6 +742,27 @@ class Simulator:
         for object_id in list(self.objects):
             self.remove(object_id)
 
+    def show_observations(self, observations):
+        """Display authoritative measurements as visual-only bodies."""
+        for key in self.observation_bodies.keys() - observations.keys():
+            body, _ = self.observation_bodies.pop(key)
+            self.pb.removeBody(body)
+        for key, item in observations.items():
+            size = tuple(item["dimensions_mm"][axis] / 1000 for axis in ("width", "length", "height"))
+            position = tuple(item[axis] / 1000 for axis in ("x_mm", "y_mm", "z_mm"))
+            shape_key = item["shape"], size
+            body, previous_shape = self.observation_bodies.get(key, (None, None))
+            if shape_key != previous_shape:
+                if body is not None:
+                    self.pb.removeBody(body)
+                color = SHAPES[item["shape"]][1]
+                shape = self.pb.createVisualShape(pb.GEOM_BOX, halfExtents=[value / 2 for value in size],
+                                                  rgbaColor=[*color, .65])
+                body = self.pb.createMultiBody(baseVisualShapeIndex=shape, basePosition=position)
+                self.observation_bodies[key] = body, shape_key
+            else:
+                self.pb.resetBasePositionAndOrientation(body, position, (0, 0, 0, 1))
+
     def joint_anchors(self):
         anchors = {name: self.pb.getLinkState(self.robot, index, computeForwardKinematics=True)[4]
                    for name, index in self.joints.items()}
@@ -220,12 +770,21 @@ class Simulator:
         return anchors
 
     def camera_matrices(self, width, height, target, distance, yaw, pitch):
-        view = self.pb.computeViewMatrixFromYawPitchRoll(target, distance, yaw, pitch, 0, 2)
+        if pitch == -90:
+            angle = math.radians(yaw)
+            view = self.pb.computeViewMatrix((target[0], target[1], target[2] + distance),
+                                             target, (-math.sin(angle), math.cos(angle), 0))
+        else:
+            view = self.pb.computeViewMatrixFromYawPitchRoll(target, distance, yaw, pitch, 0, 2)
         projection = self.pb.computeProjectionMatrixFOV(44, width/height, .03, 8)
         return view, projection
 
-    def frame(self, width, height, view, projection):
+    def frame(self, width, height, view, projection, *, viewport=False, segmentation=False):
+        lighting = dict(lightDirection=(-3, -4, 7), lightAmbientCoeff=.69, lightDiffuseCoeff=.54)
+        if viewport and not self.legacy:
+            lighting = dict(lightDirection=(-.24, -1, .42), lightAmbientCoeff=.31,
+                            lightDiffuseCoeff=.61, lightSpecularCoeff=1.35)
+        flags = (pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX if segmentation
+                 else pb.ER_NO_SEGMENTATION_MASK)
         return self.pb.getCameraImage(width, height, view, projection, shadow=0,
-                                      flags=pb.ER_NO_SEGMENTATION_MASK,
-                                      lightDirection=[-3, -4, 7], lightAmbientCoeff=.69,
-                                      lightDiffuseCoeff=.54, renderer=pb.ER_TINY_RENDERER)
+                                      flags=flags, renderer=pb.ER_TINY_RENDERER, **lighting)

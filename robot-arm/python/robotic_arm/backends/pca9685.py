@@ -6,6 +6,10 @@ class PCA9685Backend:
     kind = "pca9685"
 
     def __init__(self, config):
+        """Validate commissioned servo calibration, initialize the PWM controller and disable outputs.
+
+        Check that each motor has a verified pulse range in microseconds before opening the device.
+        """
         if (config["hardware_validated"] is not True or config["safe_state"] != "disable"
                 or config["calibration"].startswith("simulation")):
             raise ValueError("Hardware requires commissioned calibration and validated disable behavior")
@@ -27,11 +31,17 @@ class PCA9685Backend:
         self.disable()
 
     def write(self, position):
+        """Map calibrated wire targets to servo pulse fractions and drive their PWM channels.
+
+        Store the applied pulse estimates in microseconds. Mark the controller offline and propagate
+        communication errors.
+        """
         applied = {}
         try:
             for name, value in position.items():
                 motor = self.config["motors"][name]
                 fraction = (value - motor["min"]) / (motor["max"] - motor["min"])
+                # Reverse the calibrated fraction for a servo mounted in the opposite direction.
                 if motor["direction"] < 0:
                     fraction = 1 - fraction
                 low, high = motor["pwm_us"]
@@ -45,8 +55,13 @@ class PCA9685Backend:
         self.applied = applied
 
     def disable(self):
+        """Attempt to disable PWM on all six channels and clear the applied pulse record.
+
+        Try every channel even if one fails, then propagate the failure.
+        """
         self.applied = None
         failure = None
+        # Continue disabling the remaining channels if one write fails.
         for channel in range(6):
             try:
                 self.kit.servo[channel].fraction = None

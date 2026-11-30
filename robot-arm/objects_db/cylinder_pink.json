@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "cylinder_pink",
+  "name": "Pink Cylinder",
+  "shape": "cylinder",
+  "color": {
+    "name": "pink",
+    "hex": "#DC8C98"
+  },
+  "dimensions_mm": {
+    "diameter": 18,
+    "length": 36
+  },
+  "image": "images/cylinder_pink.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

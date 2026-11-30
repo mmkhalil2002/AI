@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "parallelepiped_pink",
+  "name": "Pink Parallelepiped",
+  "shape": "parallelepiped",
+  "color": {
+    "name": "pink",
+    "hex": "#DC8C98"
+  },
+  "dimensions_mm": {
+    "length": 24,
+    "width": 22,
+    "height": 18,
+    "shear_angle_deg": null
+  },
+  "image": "images/parallelepiped_pink.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "model_id": "amazon_B01LVVEP8K",
+  "revision": 1,
+  "name": "diymore ROT3U 6DOF — user-measured geometry",
+  "source_url": "https://www.amazon.com/dp/B01LVVEP8K",
+  "image": "amazon_B01LVVEP8K.png",
+  "verification": "provisional",
+  "simulator_terrain_side_mm": 500,
+  "provenance": "User-supplied measurements. Joint centers and fully open inner jaw spacing require confirmation.",
+  "measurement_evidence": {
+    "source": "user supplied",
+    "date": null,
+    "uncertainty_mm": null,
+    "status": "provisional",
+    "fields": ["base_width", "base_depth", "shoulder_height", "upper_arm_length",
+               "forearm_length", "wrist_to_grip", "max_gap_mm"]
+  },
+  "listed_reference": {
+    "servos": "six MG996R",
+    "horns": "six 25T",
+    "nominal_servo_rotation_deg": 180,
+    "advertised_holder_width_mm": 98,
+    "advertised_torque_kgf_cm": {"4.8 V": 13, "6 V": 15},
+    "overall_height_mm": 460,
+    "claw_pose": "closed, arm pose unspecified"
+  },
+  "dimensions_mm": {
+    "base_width": 81, "base_depth": 81, "base_height": null,
+    "shoulder_height": 100, "shoulder_radial_offset": 0,
+    "upper_arm_length": 130, "forearm_length": 80, "wrist_to_grip": 40,
+    "wrist_length": null, "tcp_offset": null, "jaw_length": null,
+    "overall_height": 460, "link_widths": null
+  },
+  "joints": null,
+  "motor_mapping": {
+    "verification": "provisional",
+    "M1": ["base yaw", 0],
+    "M2": ["shoulder pitch", 1],
+    "M3": ["elbow pitch", 2],
+    "M4": ["wrist pitch", 3],
+    "M5": ["wrist roll", 4],
+    "M6": ["gripper", 5]
+  },
+  "meshes": null,
+  "gripper": {"min_gap_mm": null, "max_gap_mm": 60, "gap_curve": null},
+  "payload_limit_g": null
+}

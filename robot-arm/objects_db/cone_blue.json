@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "cone_blue",
+  "name": "Blue Cone",
+  "shape": "cone",
+  "color": {
+    "name": "blue",
+    "hex": "#315EC5"
+  },
+  "dimensions_mm": {
+    "diameter": 20,
+    "height": 20
+  },
+  "image": "images/cone_blue.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

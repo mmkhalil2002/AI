@@ -12,16 +12,26 @@ COMMANDS = {"hello", "arm", "disarm", "move", "stop", "emergency_stop",
 
 
 def number(value, low, high):
+    """Validate a real int or float in an inclusive interval and return it as a float.
+
+    Reject booleans, numeric strings and out-of-range values.
+    """
     if type(value) not in (int, float) or not low <= value <= high:
         raise ValueError(f"Expected a finite number between {low} and {high}")
     return float(value)
 
 
 def load_config(path=ROOT / "config/motor_config.json"):
+    """Read calibration JSON from the supplied path and return the validated mapping."""
     return validate_config(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
 def validate_config(config):
+    """Validate the calibration schema, actuator mapping, limits and jaw travel.
+
+    Check motor home and zero against travel, and require a unit vector for each axis. Return the
+    original mapping.
+    """
     if not isinstance(config, dict) or not isinstance(config.get("motors"), dict):
         raise ValueError("Motor calibration must be a JSON object with a motors map")
     for field in ("model", "calibration"):
@@ -31,6 +41,7 @@ def validate_config(config):
         raise ValueError("Calibration requires a valid PCA9685 address")
     if set(config["motors"]) != set(MOTORS):
         raise ValueError("Expected M1 through M6")
+    # The motor IDs must map to channels in a fixed order.
     for channel, name in enumerate(MOTORS):
         motor = config["motors"][name]
         if (type(motor["channel"]) is not int or motor["channel"] != channel
@@ -51,14 +62,20 @@ def validate_config(config):
 
 
 def fingerprint(config):
+    """Return the SHA-256 digest of the calibration using stable JSON key ordering."""
     return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
 
 def home(config):
+    """Return the complete M1–M6 wire-coordinate home targets from the calibration."""
     return {name: config["motors"][name]["home"] for name in MOTORS}
 
 
 def targets(values, config):
+    """Validate and normalize a complete wire-coordinate move against the calibrated motor ranges.
+
+    Require exactly six motor keys. Return a new mapping containing floats.
+    """
     if not isinstance(values, dict) or set(values) != set(MOTORS):
         raise ValueError("A move requires exactly M1 through M6")
     return {name: number(values[name], motor["min"], motor["max"])
@@ -66,9 +83,15 @@ def targets(values, config):
 
 
 def decode(raw, previous, config):
+    """Parse a protocol message and enforce its version, increasing sequence and recognized command.
+
+    For move commands, normalize every motor target and the speed percentage before returning the
+    message.
+    """
     message = json.loads(raw)
     if not isinstance(message, dict) or type(message.get("version")) is not int or message["version"] != VERSION:
         raise ValueError("Unsupported protocol version")
+    # Reject replays and keep sequence numbers in the range that JSON peers can represent exactly.
     seq = message.get("seq")
     if type(seq) is not int or not previous < seq < 2**53:
         raise ValueError("Sequence must increase")

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "image": "assembly_demo.png",
+  "model_id": "assembly_demo",
+  "revision": 1,
+  "name": "Original assembly demo — unverified",
+  "verification": "demo",
+  "dimensions_mm": {
+    "base_width": 266, "base_depth": 266, "shoulder_height": 162,
+    "upper_arm_length": 235, "forearm_length": 219, "wrist_to_grip": 161
+  },
+  "gripper": {"max_gap_mm": 70, "min_gap_mm": null, "gap_curve": null}
+}

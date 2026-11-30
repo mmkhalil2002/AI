@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "sphere_green",
+  "name": "Green Sphere",
+  "shape": "sphere",
+  "color": {
+    "name": "green",
+    "hex": "#429B76"
+  },
+  "dimensions_mm": {
+    "diameter": 18
+  },
+  "image": "images/sphere_green.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

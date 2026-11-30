@@ -1,16 +1,23 @@
 """Windows desktop client with an independent, embedded simulator."""
 import asyncio
+import base64
+import binascii
 import json
+import math
 import os
 import queue
 import threading
 import time
+from dataclasses import replace
+from datetime import datetime, timezone
 
 import numpy as np
-from PySide6 import QtCore, QtGui, QtWidgets as Qt
+from PySide6 import QtCore, QtGui, QtSvg, QtWidgets as Qt
 from websockets.asyncio.client import connect
 
-from robotic_arm import StartupError
+from robotic_arm import MotionError, StartupError
+from robotic_arm.object_profiles import SHAPES as PROFILE_SHAPES, load_object_profiles
+from robotic_arm.profiles import list_profiles
 from robotic_arm.protocol import MOTORS, VERSION, fingerprint, home, load_config, number
 from robotic_arm.settings import load_settings
 from robotic_arm.trajectory import load_recording, save_recording
@@ -52,7 +59,7 @@ class Network(QtCore.QThread):
 
     async def session(self):
         async with connect(self.uri, additional_headers={"Authorization": f"Bearer {self.token}"},
-                           open_timeout=3, close_timeout=.25, max_size=8192) as socket:
+                           open_timeout=3, close_timeout=.25, max_size=32768) as socket:
             seq = 1
             heartbeat = 0
             next_move = 0
@@ -106,7 +113,7 @@ BUTTON_HELP = {
     "Side": "View the arm from the side.",
     "Top": "View the arm from above.",
     "Reset": "Restore the default camera view.",
-    "Joints": "Show or hide motor labels on the 3D arm.",
+    "Joints": "Show or hide joint labels and terrain dimensions.",
     "Connect": "Connect to the robot server using the host and port shown.",
     "Disconnect": "Close the server connection and stop sending motor targets.",
     "Home": "Move the arm toward its configured home position.",
@@ -191,7 +198,44 @@ class TouchSlider(Qt.QSlider):
                 self.minimum(), self.maximum(), position, span, option.upsideDown))
 
 
+class ObjectTile(Qt.QToolButton):
+    mime_type = "application/x-robot-arm-object-profile"
+
+    def __init__(self, profile_id):
+        super().__init__()
+        self.profile_id = profile_id
+        self.press_position = None
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self.press_position = event.position()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (self.press_position is not None and event.buttons() & QtCore.Qt.MouseButton.LeftButton
+                and (event.position() - self.press_position).manhattanLength() >= Qt.QApplication.startDragDistance()):
+            self.press_position = None
+            self.setDown(False)
+            mime = QtCore.QMimeData()
+            mime.setData(self.mime_type, self.profile_id.encode("ascii"))
+            drag = QtGui.QDrag(self)
+            drag.setMimeData(mime)
+            drag.setPixmap(self.icon().pixmap(self.iconSize()))
+            drag.setHotSpot(QtCore.QPoint(self.iconSize().width() // 2, self.iconSize().height() // 2))
+            drag.exec(QtCore.Qt.DropAction.CopyAction)
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self.press_position = None
+        super().mouseReleaseEvent(event)
+
+
 class Viewport(Qt.QLabel):
+    selection_changed = QtCore.Signal()
+    selection_released = QtCore.Signal()
+    joint_dragged = QtCore.Signal(str, float)
+    object_dropped = QtCore.Signal(str, object)
     RESOLUTIONS = (
         ("Very Low", 160),
         ("Low", 320),
@@ -212,51 +256,227 @@ class Viewport(Qt.QLabel):
         self.last_frame_key = None
         self.pan_axes = None
         self.show_joints = True
-        self.mode = "Orbit"
+        self.mode = None
         self.drag = None
+        self.drag_offset = None
+        self.dragged_joint = None
+        self.object_pressed = False
+        self.touch_id = None
+        self.twist_pair = None
+        self.twist_angle = None
+        self.pinch_span = None
+        self.camera_moved = False
+        self.scene = None
+        self.object_editable = lambda: False
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_AcceptTouchEvents)
+        self.setAcceptDrops(True)
+        self.frame_target = [-.08, -.07, .36]
+        self.frame_distance = 1.25
+        self.top_distance = self.frame_distance
         self.reset()
 
     def reset(self):
-        self.target = [-.08, -.07, .36]
-        self.distance = 1.25
+        self.target = list(self.frame_target)
+        self.distance = self.frame_distance
         self.action("Front")
+
+    def frame_model(self, simulator):
+        self.scene = simulator
+        self.top_distance = simulator.side_mm / (1800 * math.tan(math.radians(22)))
+        if simulator.legacy:
+            self.frame_target = [-.08, -.07, .36]
+            self.frame_distance = 1.25
+        else:
+            dims = simulator.arm.get_robot_dimensions()
+            height = sum(dims[name] for name in ("shoulder_height", "upper_arm_length",
+                                                 "forearm_length", "wrist_to_grip"))
+            self.frame_target = [0, 0, height / 2400]
+            self.frame_distance = max(.4, height / 550)
+        self.last_frame_key = None
+        self.reset()
 
     def action(self, name):
         if name == "Reset":
             self.reset()
         elif name in ("Front", "Side", "Top"):
-            self.yaw, self.pitch = {"Front": (0, -5), "Side": (90, -5), "Top": (0, -89)}[name]
-        else:
-            self.mode = name
+            self.yaw, self.pitch = {"Front": (0, -5), "Side": (90, -5), "Top": (0, -90)}[name]
+            if name == "Top":
+                # Center on the terrain so height differences do not skew the arm's heading.
+                self.target[:2] = [0, 0]
+                self.distance = max(self.distance, self.top_distance)
+        elif name in ("Orbit", "Pan"):
+            self.mode = None if self.mode == name else name
 
     def draw(self, simulator, angles):
         objects = tuple((object_id, item["body"], *(round(value, 3) for vector in
                          simulator.pb.getBasePositionAndOrientation(item["body"]) for value in vector))
                         for object_id, item in simulator.objects.items())
+        observed = tuple((body, simulator.pb.getBasePositionAndOrientation(body)[0])
+                         for body, _ in simulator.observation_bodies.values())
+        coordinate_color = self.selected_coordinate_color(simulator, time.monotonic())
         scene = (self.width(), self.height(), self.frame_width, self.yaw, self.pitch, self.distance, tuple(self.target),
-                 tuple(round(angle, 1) for angle in angles.values()), objects, self.show_joints)
+                 tuple(round(angle, 1) for angle in angles.values()), objects, observed, self.show_joints,
+                 simulator.side_mm, simulator.floor_color, simulator.floor_checkerboard, simulator.floor_square_size,
+                 simulator.selected_object, coordinate_color)
         if scene == self.last_frame_key:
             return
         width = self.frame_width
         height = max(1, round(self.height() * width / self.width()))
         view, projection = simulator.camera_matrices(width, height, self.target, self.distance, self.yaw, self.pitch)
         self.pan_axes = view[:12:4], view[1:12:4], projection[5]
-        _, _, pixels, depth, _ = simulator.frame(width, height, view, projection)
+        selected = simulator.objects.get(simulator.selected_object)
+        _, _, pixels, depth, ids = simulator.frame(width, height, view, projection, viewport=True,
+                                                   segmentation=True)
         pixels = np.array(pixels, dtype=np.uint8, order="C", copy=True).reshape(height, width, 4)
-        pixels[np.asarray(depth).reshape(height, width) >= .999999, :3] = 0
+        depth = np.asarray(depth).reshape(height, width)
+        ids = np.asarray(ids).reshape(height, width)
+        body_ids = ids & ((1 << 24) - 1)
+        pixels[depth >= .999999, :3] = 0
+        self.tint_terrain(pixels, depth, view, projection, simulator.side_mm / 2000,
+                          simulator.terrain_top, simulator.terrain_thickness)
+        if selected:
+            mask = (ids >= 0) & (body_ids == selected["body"])
+            padded = np.pad(mask, 1)
+            outline = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+            pixels[outline & ~mask, :3] = (22, 139, 255)
         image = QtGui.QImage(pixels.data, width, height, width * 4, QtGui.QImage.Format.Format_RGBA8888)
         pixmap = QtGui.QPixmap.fromImage(image).scaled(self.size(),
                  QtCore.Qt.AspectRatioMode.IgnoreAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation)
-        if self.show_joints:
-            self.draw_joints(pixmap, simulator.joint_anchors(), view, projection)
+        occluders = (ids >= 0) & (body_ids != simulator.floor) & (body_ids != simulator.backdrop)
+        self.draw_annotations(pixmap, simulator, view, projection, coordinate_color, occluders)
         self.setPixmap(pixmap)
         self.last_frame_key = scene
 
-    def draw_joints(self, pixmap, anchors, view, projection):
+    @staticmethod
+    def tint_terrain(pixels, depth, view, projection, half_side, top, thickness):
+        """Blend the terrain color into the visible platform surfaces."""
+        height, width = depth.shape
+        inverse = np.linalg.inv(np.reshape(projection, (4, 4), order="F")
+                                @ np.reshape(view, (4, 4), order="F"))
+        clip_x = (2 * (np.arange(width) + .5) / width - 1)[None, :]
+        clip_y = (1 - 2 * (np.arange(height) + .5) / height)[:, None]
+        clip_z = 2 * depth - 1
+
+        def coordinate(row):
+            return row[0] * clip_x + row[1] * clip_y + row[2] * clip_z + row[3]
+
+        w = coordinate(inverse[3])
+        # TinyRenderer samples at integer pixel locations. Allow the corresponding
+        # vertical pixel footprint so the overlay remains continuous at shallow angles.
+        top_row = inverse[2] - top * inverse[3]
+        height_from_top = coordinate(top_row)
+        tolerance = abs(top_row[0]) / width + abs(top_row[1]) / height + .0003 * w
+        x_tolerance = abs(inverse[0, 0]) / width + abs(inverse[0, 1]) / height
+        y_tolerance = abs(inverse[1, 0]) / width + abs(inverse[1, 1]) / height
+        mask = ((depth < .999999) & (w > 0) & np.any(pixels[:, :, :3] != 0, axis=2)
+                & (height_from_top <= tolerance) & (height_from_top > -thickness * w)
+                & (np.abs(coordinate(inverse[0])) <= half_side * w + x_tolerance)
+                & (np.abs(coordinate(inverse[1])) <= half_side * w + y_tolerance))
+        opacity = .30
+        pixels[mask, :3] = (1 - opacity) * pixels[mask, :3] + opacity * np.array([235, 24, 39])
+
+    def selected_coordinate_color(self, simulator, now):
+        if self.object_editable() and simulator.selected_object_in_grasp_range():
+            return "#55ff91" if int(now * 3) % 2 == 0 else "#34a85e"
+        return "#8ad7ff"
+
+    def draw_annotations(self, pixmap, simulator, view, projection, coordinate_color, occluders):
         transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
+        font = self.font()
+        font.setPixelSize(12)
+        font.setBold(True)
+        terrain = QtGui.QPixmap(pixmap.size())
+        terrain.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(terrain)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setFont(font)
+        self.draw_terrain_edges(painter, pixmap.size(), transform, simulator.side_mm, simulator.terrain_top)
+        alpha = np.ascontiguousarray(occluders.astype(np.uint8) * 255)
+        rows, columns = alpha.shape
+        mask = QtGui.QImage(alpha.data, columns, rows, alpha.strides[0], QtGui.QImage.Format.Format_Alpha8)
+        painter.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_DestinationOut)
+        painter.drawImage(terrain.rect(), mask)
+        painter.end()
+
+        painter = QtGui.QPainter(pixmap)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setFont(font)
+        painter.drawPixmap(0, 0, terrain)
+        if self.show_joints:
+            self.draw_joint_labels(painter, pixmap.size(), simulator.joint_anchors(), transform)
+        selected = simulator.objects.get(simulator.selected_object)
+        if selected:
+            position, _ = simulator.pb.getBasePositionAndOrientation(selected["body"])
+            self.draw_selected_coordinates(painter, pixmap.size(), transform, position,
+                                           simulator.terrain_top, coordinate_color)
+        painter.end()
+
+    def draw_selected_coordinates(self, painter, size, transform, position, top, color):
+        x, y = position[:2]
+        clipped = self.visible_edge(transform @ (0, 0, top, 1), transform @ (x, y, top, 1))
+        if clipped is None:
+            return
+        start, end = (QtCore.QPointF((1 + point[0] / point[3]) * size.width() / 2,
+                                    (1 - point[1] / point[3]) * size.height() / 2) for point in clipped)
+        painter.setPen(QtGui.QPen(QtGui.QColor("#8ad7ff"), 1.5, QtCore.Qt.PenStyle.DashLine))
+        painter.drawLine(start, end)
+        label = f"X {x * 1000:.1f} mm   Y {y * 1000:.1f} mm"
+        width = painter.fontMetrics().horizontalAdvance(label) + 14
+        left = max(2, min(size.width() - width - 2, end.x() + 8))
+        top = max(2, min(size.height() - 22, end.y() + 8))
+        box = QtCore.QRectF(left, top, width, 20)
+        painter.setPen(QtGui.QPen(QtGui.QColor(color), 1.5))
+        painter.setBrush(QtGui.QColor("#0a2038"))
+        painter.drawRoundedRect(box, 4, 4)
+        painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, label)
+
+    def draw_terrain_edges(self, painter, size, transform, side_mm, top):
+        half = side_mm / 2000
+        corners = [transform @ (x, y, top, 1) for x, y in
+                   ((-half, -half), (half, -half), (half, half), (-half, half))]
+        center = QtCore.QPointF(size.width() / 2, size.height() / 2)
+        text = f"{side_mm:g} mm"
+        width = painter.fontMetrics().horizontalAdvance(text) + 14
+        yellow = QtGui.QColor("#ffde39")
+        for first, second in zip(corners, corners[1:] + corners[:1]):
+            clipped = self.visible_edge(first, second)
+            if clipped is None:
+                continue
+            start, end = (QtCore.QPointF((1 + p[0] / p[3]) * center.x(), (1 - p[1] / p[3]) * center.y())
+                          for p in clipped)
+            painter.setPen(QtGui.QPen(yellow, 2.5))
+            painter.drawLine(start, end)
+            if self.show_joints and QtCore.QLineF(start, end).length() > 14:
+                anchor = (start + end) / 2
+                inward = center - anchor
+                anchor += inward * (15 / max(15, math.hypot(inward.x(), inward.y())))
+                x = max(2, min(size.width() - width - 2, anchor.x() - width / 2))
+                y = max(2, min(size.height() - 22, anchor.y() - 10))
+                box = QtCore.QRectF(x, y, width, 20)
+                painter.setBrush(QtGui.QColor("#0a2038"))
+                painter.drawRoundedRect(box, 4, 4)
+                painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, text)
+
+    @staticmethod
+    def visible_edge(first, second):
+        # Trim to the six perspective clip planes before dividing by W.
+        for axis in range(3):
+            for sign in (-1, 1):
+                a, b = first[3] + sign * first[axis], second[3] + sign * second[axis]
+                if a < 0 and b < 0:
+                    return None
+                if a < 0:
+                    first = first + (second - first) * (a / (a - b))
+                elif b < 0:
+                    second = second + (first - second) * (b / (b - a))
+        if min(first[3], second[3]) <= 0:
+            return None
+        return first, second
+
+    def draw_joint_labels(self, painter, size, anchors, transform):
         labels = ("Base rotation", "Shoulder lift", "Elbow bend", "Wrist pitch", "Wrist rotation", "Gripper")
         sides = ([], [])
-        width, height = pixmap.width(), pixmap.height()
+        width, height = size.width(), size.height()
         for name, label in zip(MOTORS, labels):
             clip = transform @ (*anchors[name], 1)
             if clip[3] <= 0:
@@ -267,12 +487,6 @@ class Viewport(Qt.QLabel):
             point = QtCore.QPointF((1 + x) * width / 2, (1 - y) * height / 2)
             sides[int(x >= 0)].append((point, name, label))
 
-        painter = QtGui.QPainter(pixmap)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        font = self.font()
-        font.setPixelSize(12)
-        font.setBold(True)
-        painter.setFont(font)
         metrics = painter.fontMetrics()
         for right, items in enumerate(sides):
             items.sort(key=lambda item: item[0].y())
@@ -291,7 +505,6 @@ class Viewport(Qt.QLabel):
                 painter.drawEllipse(point, 4, 4)
                 painter.drawRoundedRect(box, 5, 5)
                 painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, tag)
-        painter.end()
 
     def wheelEvent(self, event):
         self.zoom(event.angleDelta().y() / 120)
@@ -300,17 +513,188 @@ class Viewport(Qt.QLabel):
         self.distance = min(4, max(.32, self.distance * .90 ** delta))
 
     def mousePressEvent(self, event):
-        self.drag = event.position()
+        self.press(event.position(), event.button() == QtCore.Qt.MouseButton.LeftButton)
 
     def mouseMoveEvent(self, event):
+        self.move_pointer(event.position())
+
+    def mouseReleaseEvent(self, event):
+        self.release_pointer()
+
+    def dragEnterEvent(self, event):
+        if self.object_editable() and event.mimeData().hasFormat(ObjectTile.mime_type):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        if not self.object_editable() or self.scene is None or not event.mimeData().hasFormat(ObjectTile.mime_type):
+            return
+        point = self.terrain_point(*self.pointer_ray(event.position()))
+        if point is None:
+            return
+        try:
+            profile_id = bytes(event.mimeData().data(ObjectTile.mime_type)).decode("ascii")
+        except UnicodeDecodeError:
+            return
+        self.object_dropped.emit(profile_id, tuple(map(float, point * 1000)))
+        event.acceptProposedAction()
+
+    def event(self, event):
+        kind, types = event.type(), QtCore.QEvent.Type
+        if kind not in (types.TouchBegin, types.TouchUpdate, types.TouchEnd, types.TouchCancel):
+            return super().event(event)
+        points = [point for point in event.points() if point.state() != QtGui.QEventPoint.State.Released]
+        if kind in (types.TouchEnd, types.TouchCancel):
+            if self.touch_id is not None:
+                self.release_pointer(cancelled=kind == types.TouchCancel)
+            self.touch_id = self.twist_pair = self.twist_angle = self.pinch_span = None
+        elif len(points) >= 2:
+            if self.touch_id is not None:
+                self.release_pointer(cancelled=True)
+                self.touch_id = None
+            self.twist(points)
+        elif self.twist_pair is not None:
+            self.twist_angle = self.pinch_span = None
+        elif kind == types.TouchBegin and points:
+            point = points[0]
+            self.touch_id = point.id()
+            self.press(self.mapFromGlobal(point.globalPosition()), True)
+        elif self.touch_id is not None:
+            point = next((point for point in points if point.id() == self.touch_id), None)
+            if point is None:
+                self.release_pointer()
+                self.touch_id = None
+            else:
+                self.move_pointer(self.mapFromGlobal(point.globalPosition()))
+        event.accept()
+        return True
+
+    def twist(self, points):
+        first, second = sorted(points, key=lambda point: point.id())[:2]
+        pair = first.id(), second.id()
+        direction = second.globalPosition() - first.globalPosition()
+        span = math.hypot(direction.x(), direction.y())
+        if span < 12:
+            self.twist_pair, self.twist_angle = pair, None
+            self.pinch_span = None
+            return
+        angle = math.degrees(math.atan2(direction.y(), direction.x()))
+        if self.twist_pair == pair and self.twist_angle is not None:
+            if self.mode == "Orbit":
+                # Screen Y increases downward, so positive finger and terrain turns are clockwise.
+                turn = (angle - self.twist_angle + 180) % 360 - 180
+                self.yaw = (self.yaw + turn + 180) % 360 - 180
+            self.distance = min(4, max(.32, self.distance * self.pinch_span / span))
+        self.twist_pair, self.twist_angle = pair, angle
+        self.pinch_span = span
+
+    def pointer_ray(self, position):
+        scene = self.scene
+        view, projection = scene.camera_matrices(self.width(), self.height(), self.target, self.distance,
+                                                 self.yaw, self.pitch)
+        inverse = np.linalg.inv(np.reshape(projection, (4, 4), order="F")
+                                @ np.reshape(view, (4, 4), order="F"))
+        x = 2 * position.x() / self.width() - 1
+        y = 1 - 2 * position.y() / self.height()
+        near = inverse @ (x, y, -1, 1)
+        far = inverse @ (x, y, 1, 1)
+        return near[:3] / near[3], far[:3] / far[3]
+
+    @staticmethod
+    def terrain_point(near, far):
+        direction = far - near
+        if abs(direction[2]) > 1e-8:
+            t = -near[2] / direction[2]
+            if 0 <= t <= 1:
+                return (near + t * direction)[:2]
+        return None
+
+    def visible_robot_joint(self, position):
+        width = self.frame_width
+        height = max(1, round(self.height() * width / self.width()))
+        view, projection = self.scene.camera_matrices(width, height, self.target, self.distance,
+                                                       self.yaw, self.pitch)
+        _, _, _, _, segmentation = self.scene.frame(width, height, view, projection,
+                                                      viewport=True, segmentation=True)
+        x, y = int(position.x() * width / self.width()), int(position.y() * height / self.height())
+        if 0 <= x < width and 0 <= y < height:
+            hit = int(np.asarray(segmentation).reshape(height, width)[y, x])
+            if hit >= 0 and hit & ((1 << 24) - 1) == self.scene.robot:
+                return (hit >> 24) - 1
+        return None
+
+    def press(self, position, pick):
+        self.drag = position
+        self.orbit_start = position
+        self.orbit_angles = self.yaw, self.pitch
+        self.orbit_axis = None
+        self.camera_moved = False
+        self.empty_click = False
+        self.object_pressed = False
+        self.dragged_joint = None
+        if not pick or not self.scene or not self.object_editable():
+            return
+        scene = self.scene
+        near, far = self.pointer_ray(position)
+        body, link, *_ = scene.pb.rayTest(near, far)[0]
+        instance = next((key for key, item in scene.objects.items() if item["body"] == body), None)
+        if instance is None:
+            visible_link = self.visible_robot_joint(position)
+            if visible_link is not None or body == scene.robot:
+                link = link if visible_link is None else visible_link
+                self.dragged_joint = next((name for name, index in scene.joints.items() if index == link), "M1")
+                if self.dragged_joint == "M6_mirror":
+                    self.dragged_joint = "M6"
+                return
+            self.empty_click = True
+            return
+        scene.select_instance(instance)
+        self.object_pressed = True
+        point = self.terrain_point(near, far)
+        if point is not None and not scene.is_object_held(instance):
+            center, _ = scene.pb.getBasePositionAndOrientation(body)
+            self.drag_offset = np.array(center[:2]) - point
+            scene.begin_object_drag(instance)
+        self.selection_changed.emit()
+
+    def move_pointer(self, position):
         if self.drag is None:
             return
-        delta = event.position() - self.drag
-        self.drag = event.position()
+        delta = position - self.drag
+        self.drag = position
+        if self.dragged_joint:
+            if self.object_editable():
+                distance = delta.y() if self.dragged_joint in ("M2", "M3", "M4") else delta.x()
+                self.joint_dragged.emit(self.dragged_joint, distance)
+            return
+        if self.scene and self.scene.dragged_object is not None:
+            point = self.terrain_point(*self.pointer_ray(position))
+            if point is not None:
+                try:
+                    x_mm, y_mm = map(float, (point + self.drag_offset) * 1000)
+                    self.scene.move_instance(self.scene.dragged_object, x_mm, y_mm)
+                except ValueError:
+                    pass
+            return
+        if self.object_pressed:
+            return
         if self.mode == "Orbit":
-            self.yaw -= delta.x() * .45
-            self.pitch = max(-89, min(40, self.pitch - delta.y() * .45))
+            offset = position - self.orbit_start
+            if self.orbit_axis is None:
+                if max(abs(offset.x()), abs(offset.y())) < 6:
+                    return
+                self.orbit_axis = "yaw" if abs(offset.x()) >= abs(offset.y()) else "pitch"
+            self.camera_moved = True
+            yaw, pitch = self.orbit_angles
+            if self.orbit_axis == "yaw":
+                turn = max(-90, min(90, .20 * offset.x()))
+                self.yaw = (yaw - turn + 180) % 360 - 180
+            else:
+                self.pitch = max(-90, min(-5, pitch - .20 * offset.y()))
         elif self.mode == "Pan":
+            self.camera_moved |= not delta.isNull()
             if self.pan_axes is not None:
                 right, up, vertical_scale = self.pan_axes
                 scale = 2 * self.distance / (self.height() * vertical_scale)
@@ -318,8 +702,19 @@ class Viewport(Qt.QLabel):
                     value + scale * (-delta.x() * horizontal + delta.y() * vertical)
                     for value, horizontal, vertical in zip(self.target, right, up)
                 ]
+                self.target[2] = max(0, self.target[2])
 
-    def mouseReleaseEvent(self, event):
+    def release_pointer(self, *, cancelled=False):
+        if self.scene and self.object_editable():
+            self.scene.end_object_drag()
+            if self.empty_click and not self.camera_moved and not cancelled:
+                self.scene.select_instance(None)
+                self.selection_changed.emit()
+            elif self.object_pressed and self.scene.selected_object is not None:
+                self.selection_released.emit()
+        self.object_pressed = False
+        self.dragged_joint = None
+        self.drag_offset = None
         self.drag = None
 
 
@@ -328,14 +723,27 @@ class Window(Qt.QMainWindow):
         super().__init__()
         self.config = config
         self.settings = settings or load_settings()
+        measured_profiles = [
+            profile for profile in list_profiles(self.settings.models_dir)
+            if isinstance(evidence := profile.get("measurement_evidence"), dict) and evidence.get("fields")
+        ]
+        if settings is None and self.settings.client_mode == "simulator" and measured_profiles:
+            self.settings = replace(self.settings, model_id=measured_profiles[0]["model_id"])
         self.sim = Simulator(config, self.settings)
+        self.object_profiles = load_object_profiles(self.settings.objects_db_dir)
+        self.selection_generation = 0
         self.goal = self.settings.initial_targets(config)
         self.worker = None
         self.status = {}
+        self.remote_sequence = -1
+        self.remote_objects = {}
+        self.remote_image_sequence = -1
         self.last_ack = 0
         self.last_sent = None
         self.sync = self.armed = self.arm_pending = self.latched = self.paused = False
         self.recording = None
+        self.grab_motion = None
+        self.ungrab_pending = False
         self.playback = None
         self.paused_offset = None
         self.frames = None
@@ -370,13 +778,22 @@ class Window(Qt.QMainWindow):
         scroll.setMinimumWidth(380)
         sidebar = Qt.QWidget()
         self.controls = Qt.QVBoxLayout(sidebar)
+        self.controls.setContentsMargins(4, 4, 4, 4)
+        self.controls.setSpacing(4)
         scroll.setWidget(sidebar)
         split.addWidget(scroll)
         self.connection()
         self.viewport = Viewport()
-        self.viewport_controls()
+        self.viewport.frame_model(self.sim)
+        self.viewport.object_editable = self.local_objects
+        self.viewport.selection_changed.connect(self.selection_changed)
+        self.viewport.selection_released.connect(self.selection_released)
+        self.viewport.joint_dragged.connect(self.drag_joint)
+        self.viewport.object_dropped.connect(self.spawn_object)
         self.motors()
         self.objects()
+        self.create_model_selector(measured_profiles)
+        self.viewport_controls()
         self.controls.addStretch()
         stage = Qt.QFrame()
         stage.setObjectName("stage")
@@ -384,16 +801,23 @@ class Window(Qt.QMainWindow):
         tools = Qt.QVBoxLayout()
         stage_layout.addLayout(tools)
         stage_layout.addWidget(self.viewport, 1)
-        camera_modes = Qt.QButtonGroup(self)
+        self.camera_modes = {}
         for name in ("Orbit", "Pan"):
-            control = button(tools, name, lambda name=name: self.viewport.action(name))
+            control = button(tools, name, lambda name=name: self.toggle_camera_mode(name))
             control.setCheckable(True)
-            camera_modes.addButton(control)
-            control.setChecked(name == "Orbit")
-        for name, step in (("Zoom in", 1), ("Zoom out", -1)):
-            control = button(tools, name, lambda step=step: self.viewport.zoom(step))
+            control.setProperty("cameraMode", True)
+            self.camera_modes[name] = control
+        for name, step in (("Zoom in", 2), ("Zoom out", -2)):
+            control = button(tools, name, lambda step=step: self.zoom_view(step))
             control.setIcon(self.zoom_icon(step > 0))
             control.setIconSize(QtCore.QSize(22, 22))
+        self.delete_object_button = button(tools, "Delete selected object", self.delete_selected_object,
+                                           description="Remove the selected virtual object from the terrain.")
+        self.delete_object_button.setAccessibleName("Delete selected object")
+        self.delete_object_button.setText("")
+        self.delete_object_button.setIcon(self.style().standardIcon(Qt.QStyle.StandardPixmap.SP_TrashIcon))
+        self.delete_object_button.setIconSize(QtCore.QSize(22, 22))
+        self.delete_object_button.setEnabled(False)
         for name in ("Front", "Side", "Top", "Reset"):
             button(tools, name, lambda name=name: self.viewport.action(name))
         joint_labels = button(tools, "Joints", lambda: setattr(self.viewport, "show_joints", joint_labels.isChecked()))
@@ -405,16 +829,400 @@ class Window(Qt.QMainWindow):
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         self.toolbar(outer)
+        self.create_tracking_panel()
+        scene_menu = self.menuBar().addMenu("Scene")
+        scene_menu.addAction("Reset virtual objects", self.reset_demo)
+        self.menuBar().addAction(self.tracking_dock.toggleViewAction())
         self.mode(self.settings.client_mode == "synchronized")
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.tick)
         fps = number(float(os.environ.get("ARM_FPS", "24")), 5, 60)
         self.timer.start(round(1000/fps))
 
+    def create_model_selector(self, profiles):
+        layout = self.group("Robot Model")
+        thumbnails = Qt.QHBoxLayout()
+        layout.addLayout(thumbnails)
+        self.models = QtGui.QActionGroup(self)
+        for model in profiles:
+            icon = (QtGui.QIcon(model["image"]) if model.get("image")
+                    else self.style().standardIcon(Qt.QStyle.StandardPixmap.SP_FileIcon))
+            action = QtGui.QAction(self.models)
+            action.setIcon(icon)
+            action.setCheckable(True)
+            action.setData(model["model_id"])
+            action.setChecked(model["model_id"] == self.settings.model_id)
+            thumbnail = Qt.QToolButton()
+            thumbnail.setObjectName("modelThumbnail")
+            thumbnail.setAccessibleName(model["name"].split(" — ", 1)[0])
+            thumbnail.setDefaultAction(action)
+            thumbnail.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly)
+            thumbnail.setIconSize(QtCore.QSize(48, 48))
+            thumbnail.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+            thumbnails.addWidget(thumbnail)
+        thumbnails.addStretch()
+        self.models.triggered.connect(self.change_model)
+
+    def change_model(self, action):
+        model_id = action.data()
+        if model_id == self.settings.model_id:
+            return
+        try:
+            if self.sync or self.worker:
+                raise ValueError("Switch to Simulator and disconnect before selecting a model")
+            if self.recording is not None or self.playback is not None or self.grab_motion is not None:
+                raise ValueError("Finish the current operation before selecting a model")
+            self.sim.arm.select_robot_model(model_id)
+        except (OSError, ValueError, MotionError, StartupError) as exc:
+            self.set_status(f"Model selection failed. {exc}", "error")
+            for choice in self.models.actions():
+                choice.setChecked(choice.data() == self.settings.model_id)
+            return
+        self.settings = settings = self.sim.arm.settings
+        for name, target in settings.initial_targets(self.config).items():
+            self.set_motor(name, target)
+        self.camera_view.clear()
+        self.workspace_view.clear()
+        if self.sim.tracking:
+            for key, control in self.camera_settings.items():
+                control.setValue(round(getattr(self.sim.tracking, key)))
+        self.viewport.frame_model(self.sim)
+        self.selection_changed()
+        self.update_simulation_joint_limits()
+        self.refresh_terrain_sizes()
+        self.set_status("Robot model loaded.", "success")
+
+    def local_objects(self):
+        return not self.sync and self.worker is None and self.grab_motion is None
+
+    def selection_changed(self):
+        self.selection_generation += 1
+        self.update_delete_button()
+
+    def selection_released(self):
+        self.selection_generation += 1
+        generation = self.selection_generation
+        instance = self.sim.selected_object
+
+        def expire():
+            if generation == self.selection_generation and self.sim.selected_object == instance:
+                self.sim.select_instance(None)
+                self.selection_changed()
+
+        QtCore.QTimer.singleShot(self.settings.object_selection_timeout_ms, self, expire)
+        self.update_delete_button()
+
+    def update_delete_button(self):
+        selected = self.sim.selected_object
+        held = self.sim.is_object_held(selected)
+        self.delete_object_button.setEnabled(self.local_objects() and selected is not None
+                                             and self.sim.dragged_object is None and not held)
+        item = self.sim.objects.get(selected)
+        self.grab_button.setEnabled(self.delete_object_button.isEnabled() and item is not None
+                                    and "profile_id" in item and not self.sim.legacy and not self.sim.grasp
+                                    and not self.paused and not self.latched
+                                    and self.recording is None and self.playback is None)
+        self.ungrab_button.setEnabled(self.local_objects() and self.sim.grasp is not None
+                                      and not self.paused and not self.latched and not self.ungrab_pending)
+
+    def ungrab(self):
+        if self.ungrab_button.isEnabled():
+            self.set_motor("M6", 100)
+            self.ungrab_pending = True
+            self.set_status("Opening the gripper…")
+            self.update_delete_button()
+
+    def grab_selected(self):
+        if not self.grab_button.isEnabled():
+            return
+        try:
+            self.grab_motion = self.sim.arm.begin_grip_selected_object()
+        except (MotionError, ValueError) as exc:
+            self.set_status(str(exc), "error")
+            return
+        self.selection_changed()
+        self.set_status("Picking up the selected object…")
+
+    def advance_grab(self, steps):
+        try:
+            for _ in range(steps):
+                pose = next(self.grab_motion)
+                for name, value in pose.items():
+                    self.display_motor(name, value)
+        except StopIteration as complete:
+            self.grab_motion = None
+            self.selection_released()
+            self.set_status(f"Object lifted {complete.value['lift_mm']:.0f} mm.", "success")
+        except (MotionError, ValueError) as exc:
+            self.cancel_grab()
+            self.set_status(str(exc), "error")
+
+    def cancel_grab(self):
+        if self.grab_motion is not None:
+            self.grab_motion.close()
+            self.grab_motion = None
+            for name, value in self.sim.measured_simulation().items():
+                motor = self.control_config()["motors"][name]
+                self.display_motor(name, max(motor["min"], min(motor["max"], value)))
+            self.selection_released()
+
+    def delete_selected_object(self):
+        if not self.delete_object_button.isEnabled():
+            return
+        try:
+            self.sim.arm.delete_object(self.sim.selected_object)
+        except (ValueError, MotionError) as exc:
+            self.set_status(str(exc), "error")
+        else:
+            self.set_status("Object deleted.", "success")
+        self.selection_changed()
+
+    def spawn_object(self, profile_id, pose=None):
+        if not self.local_objects():
+            self.set_status("Object creation requires Simulator mode.", "error")
+            return
+        try:
+            profile = self.object_profiles[profile_id]
+            instance = self.sim.add_profile(profile, pose)
+        except (KeyError, ValueError) as exc:
+            self.set_status(str(exc), "error")
+        else:
+            self.set_status(f"{profile['name']} placed.", "success")
+            return instance
+
+    def reset_demo(self):
+        if not self.local_objects():
+            self.set_status("Scene reset requires Simulator mode.", "error")
+            return
+        if any(self.sim.is_object_held(key) for key in self.sim.objects):
+            self.set_status("Release the grasped object first.", "error")
+            return
+        self.sim.clear()
+        if self.sim.tracking:
+            self.sim.tracking.invalidate()
+        self.selection_changed()
+        self.set_status("Virtual objects cleared.", "success")
+
+    def create_tracking_panel(self):
+        dock = self.tracking_dock = Qt.QDockWidget("Object Tracking / Camera Calibration", self)
+        panel = Qt.QWidget()
+        layout = Qt.QVBoxLayout(panel)
+        self.tracking_status = Qt.QLabel()
+        layout.addWidget(self.tracking_status)
+        self.camera_view = Qt.QLabel()
+        self.camera_view.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.camera_view)
+        self.workspace_view = Qt.QLabel()
+        self.workspace_view.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.workspace_view)
+        controls = Qt.QHBoxLayout()
+        self.pause_camera = Qt.QCheckBox("Pause camera")
+        self.pause_camera.setToolTip("Pause automatic camera capture")
+        controls.addWidget(self.pause_camera)
+        self.capture_camera = button(controls, "Capture frame", lambda: self.update_tracking(single=True),
+                                     description="Capture and process a single camera frame")
+        layout.addLayout(controls)
+        self.demo_stage = Qt.QComboBox()
+        self.demo_stage.setAccessibleName("Camera calculation stage")
+        self.demo_stage.addItems(("Continuous", "1 Capture", "2 Tags", "3 Calibration",
+                                  "4 Detection", "5 Transform", "6 Publish"))
+        layout.addWidget(self.demo_stage)
+        form = Qt.QFormLayout()
+        self.camera_settings = {}
+        for key, label, minimum, maximum, default in (
+                ("height_mm", "Camera distance (mm)", 300, 5000,
+                 round(max(self.settings.camera_height, self.sim.side_mm * 1.16))),
+                ("tilt_deg", "Camera tilt (°)", -30, 30, 0),
+                ("fov", "Camera FOV (°)", 35, 85, self.sim.tracking.fov if self.sim.tracking else 56)):
+            control = Qt.QSpinBox()
+            control.setRange(minimum, maximum)
+            control.setValue(default)
+            self.camera_settings[key] = control
+            form.addRow(label, control)
+        layout.addLayout(form)
+        self.show_calculation = Qt.QCheckBox("Calculation Details")
+        layout.addWidget(self.show_calculation)
+        self.calculation = Qt.QPlainTextEdit(readOnly=True)
+        self.calculation.setMaximumHeight(145)
+        self.calculation.hide()
+        self.show_calculation.toggled.connect(self.calculation.setVisible)
+        layout.addWidget(self.calculation)
+        self.show_verification = Qt.QCheckBox("Simulator verification")
+        layout.addWidget(self.show_verification)
+        self.verification = Qt.QLabel()
+        layout.addWidget(self.verification)
+        grasp_controls = Qt.QHBoxLayout()
+        button(grasp_controls, "Preview grasp", self.preview_grasp,
+               description="Inspect jaw fit and approach height for a tracked object")
+        button(grasp_controls, "Release", lambda: self.set_motor("M6", 100),
+               description="Open the jaws using the manual gripper control")
+        layout.addLayout(grasp_controls)
+        dock.setWidget(panel)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        dock.hide()
+
+    def preview_grasp(self):
+        objects = self.sim.arm.get_object_observations()
+        ids = [key for key, item in objects.items() if item["valid"]]
+        if self.sync or not ids:
+            self.tracking_status.setText("Grasp preview requires a current simulator pose")
+            return
+        object_id, accepted = Qt.QInputDialog.getItem(self, "Grasp preview", "Tracked object", ids, editable=False)
+        if not accepted:
+            return
+        angle = None
+        if objects[object_id]["shape"] in ("Block", "Cube"):
+            angle, accepted = Qt.QInputDialog.getDouble(self, "Grasp preview",
+                                                        "Object angle relative to jaw axis (°)", 0, -360, 360, 1)
+        if accepted:
+            try:
+                plan = self.sim.arm.plan_grasp(object_id, relative_angle_deg=angle)
+            except MotionError as exc:
+                Qt.QMessageBox.information(self, "Grasp preview", str(exc))
+                return
+            fit = "fits provisionally" if plan["jaw_fit"] else "exceeds modeled jaw gap"
+            reach = "inside nominal reach" if plan["inside_nominal_reach"] else "outside nominal reach"
+            Qt.QMessageBox.information(self, "Grasp preview",
+                                      f"Opening {plan['pre_opening_mm']:.1f} mm ({fit})\n"
+                                      f"Grasp height {plan['grasp_height_mm']:.1f} mm\n"
+                                      f"Approach height {plan['approach_height_mm']:.1f} mm\n"
+                                      f"{reach.capitalize()}. IK and collision checks pending.")
+
+    def update_tracking(self, *, single=False):
+        tracker = self.sim.tracking
+        if self.sync:
+            self.update_remote_tracking()
+            return
+        if tracker is None:
+            self.tracking_status.setText(self.sim.tracking_error or "Tracking disabled")
+            self.camera_view.clear()
+            self.workspace_view.clear()
+            self.calculation.clear()
+            self.verification.clear()
+            return
+        stage = self.demo_stage.currentIndex()
+        tracker.paused = self.pause_camera.isChecked() or stage > 0
+        for key, control in self.camera_settings.items():
+            if getattr(tracker, key) != control.value():
+                setattr(tracker, key, control.value())
+                tracker.invalidate()
+        types = [(PROFILE_SHAPES[item["shape"]], item["simulation_size_mm"],
+                  tuple(bytes.fromhex(item["rgb"][1:])), item["id"]) for item in self.object_profiles.values()]
+        tracker.update(types, single=single)
+        if not self.tracking_dock.isVisible():
+            return
+        img = tracker.image
+        status = tracker.status
+        if stage in (1, 2, 3) and tracker.stage_images:
+            img = tracker.stage_images[0 if stage == 1 else 1]
+            if stage == 1:
+                status = f"Captured {tracker.width} × {tracker.height} RGB frame"
+            if stage == 2 and tracker.details:
+                status = "Detected four black squares"
+        self.tracking_status.setText(status)
+        if img is not None:
+            height, width, _ = img.shape
+            image = QtGui.QImage(img.data, width, height, width * 3, QtGui.QImage.Format.Format_RGB888)
+            self.camera_view.setPixmap(QtGui.QPixmap.fromImage(image).scaledToWidth(340))
+        observations = (tracker.stage_observations if 1 <= stage <= 5 else self.sim.arm.get_object_observations())
+        if stage == 0 or stage >= 5:
+            self.draw_workspace(observations)
+        else:
+            self.workspace_view.clear()
+        if self.show_calculation.isChecked():
+            self.calculation.setPlainText(json.dumps({"calibration": tracker.details,
+                                                       "observations": observations}, indent=2))
+        self.verification.setText(self.verification_text(observations) if self.show_verification.isChecked() else "")
+
+    def update_remote_tracking(self):
+        snapshot = self.status.get("object_tracking") if self.worker else None
+        observations = {}
+        status = "Waiting for server camera observations"
+        if snapshot and isinstance(snapshot.get("sequence"), int):
+            sequence = snapshot["sequence"]
+            if sequence >= self.remote_sequence:
+                self.remote_sequence = sequence
+                status = str(snapshot.get("status", status))
+                if sequence > self.remote_image_sequence and "preview_jpeg" in snapshot:
+                    self.remote_image_sequence = sequence
+                    try:
+                        jpeg = base64.b64decode(snapshot["preview_jpeg"] or "", validate=True)
+                        image = QtGui.QPixmap()
+                        image.loadFromData(jpeg, "JPEG")
+                        self.camera_view.setPixmap(image)
+                    except (binascii.Error, TypeError, ValueError):
+                        self.camera_view.clear()
+                now = datetime.now(timezone.utc)
+                for item in snapshot.get("objects", []):
+                    try:
+                        age = (now - datetime.fromisoformat(item["timestamp_utc"])).total_seconds()
+                        if (item.get("frame") != "robot_base_table" or item.get("units") != "mm"
+                                or not item["valid"] or not -1 <= age <= self.settings.stale_seconds):
+                            continue
+                        position = tuple(float(item[axis]) for axis in ("x_mm", "y_mm", "z_mm"))
+                        size = tuple(float(item["dimensions_mm"][axis]) for axis in ("width", "length", "height"))
+                        if (not np.isfinite([*position, *size]).all() or min(size) <= 0
+                                or item["shape"] not in SHAPES or not isinstance(item["object_id"], str)):
+                            continue
+                        observations[item["object_id"]] = dict(
+                            item, x_mm=position[0], y_mm=position[1], z_mm=position[2],
+                            dimensions_mm=dict(zip(("width", "length", "height"), size)))
+                    except (KeyError, ValueError, TypeError):
+                        continue
+        if observations != self.remote_objects:
+            self.remote_objects = observations
+            self.sim.show_observations(observations)
+        self.tracking_status.setText(status)
+        if snapshot is None:
+            self.camera_view.clear()
+        self.verification.clear()
+        if self.tracking_dock.isVisible():
+            self.draw_workspace(observations)
+            if self.show_calculation.isChecked():
+                self.calculation.setPlainText(json.dumps(observations, indent=2))
+
+    def draw_workspace(self, observations):
+        pixmap = QtGui.QPixmap(235, 235)
+        pixmap.fill(QtGui.QColor("#e9eff7"))
+        scale = 200 / self.sim.side_mm
+        with QtGui.QPainter(pixmap) as painter:
+            painter.drawRect(17, 17, 200, 200)
+            painter.drawLine(17, 117, 217, 117)
+            painter.drawLine(117, 17, 117, 217)
+            painter.drawText(120, 130, "0")
+            painter.drawText(188, 112, "+X")
+            painter.drawText(121, 32, "+Y")
+            for tag, (x, y) in enumerate(self.sim.tags_mm):
+                painter.drawText(round(117 + scale * x), round(117 - scale * y), str(tag))
+            for key, item in observations.items():
+                point = QtCore.QPointF(117 + scale * item["x_mm"], 117 - scale * item["y_mm"])
+                painter.setPen(QtGui.QColor("#126646" if item["valid"] else "#805324"))
+                painter.drawEllipse(point, 3, 3)
+                painter.drawText(point + QtCore.QPointF(5, -3), key)
+        self.workspace_view.setPixmap(pixmap)
+
+    def verification_text(self, observations):
+        errors = []
+        for key, measurement in observations.items():
+            if not measurement["valid"]:
+                continue
+            positions = [self.sim.pb.getBasePositionAndOrientation(item["body"])[0]
+                         for item in self.sim.objects.values() if item["name"] == measurement["shape"]]
+            if positions:
+                x, y = min(((x * 1000, y * 1000) for x, y, _ in positions),
+                           key=lambda pos: np.hypot(pos[0] - measurement["x_mm"], pos[1] - measurement["y_mm"]))
+                observed = measurement["x_mm"], measurement["y_mm"]
+                error = np.hypot(x - observed[0], y - observed[1])
+                errors.append(f"{key}  ({observed[0]:.1f}, {observed[1]:.1f}) vs ({x:.1f}, {y:.1f}) mm  Δ {error:.1f} mm")
+        return "\n".join(errors)
+
     def group(self, title):
         group = Qt.QGroupBox(title)
         self.controls.addWidget(group)
-        return Qt.QVBoxLayout(group)
+        layout = Qt.QVBoxLayout(group)
+        layout.setContentsMargins(8, 4, 8, 6)
+        layout.setSpacing(4)
+        return layout
 
     def viewport_controls(self):
         layout = self.group("Viewport")
@@ -446,10 +1254,48 @@ class Window(Qt.QMainWindow):
         floor_options.addWidget(size_label, 0, 1)
         floor_options.addWidget(floor_menu, 1, 0)
         floor_options.addWidget(size_menu, 1, 1)
+        terrain_label = Qt.QLabel("Terrain size")
+        self.terrain_menu = Qt.QComboBox()
+        self.terrain_menu.setAccessibleName("Terrain size")
+        terrain_label.setBuddy(self.terrain_menu)
+        floor_options.addWidget(terrain_label, 0, 2)
+        floor_options.addWidget(self.terrain_menu, 1, 2)
+        self.refresh_terrain_sizes()
+        self.terrain_menu.currentIndexChanged.connect(self.change_terrain_size)
         layout.addLayout(floor_options)
         checkerboard = Qt.QCheckBox("Checkerboard floor")
         checkerboard.toggled.connect(self.set_floor_checkerboard)
         layout.addWidget(checkerboard)
+
+    def refresh_terrain_sizes(self):
+        with QtCore.QSignalBlocker(self.terrain_menu):
+            self.terrain_menu.clear()
+            for label, side in zip(("½ arm", "1 arm", "1½ arms", "2 arms"), self.sim.terrain_sizes()):
+                self.terrain_menu.addItem(f"{label} · {side} mm", side)
+            self.terrain_menu.setCurrentIndex(self.terrain_menu.findData(self.sim.side_mm))
+
+    def change_terrain_size(self, index):
+        side = self.terrain_menu.itemData(index)
+        if side is None or side == self.sim.side_mm:
+            return
+        try:
+            if not self.local_objects():
+                raise ValueError("Terrain resizing requires an idle local simulator")
+            self.sim.resize_terrain(side)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.set_status(str(exc), "error")
+            self.refresh_terrain_sizes()
+            return
+        self.viewport.top_distance = side / (1800 * math.tan(math.radians(22)))
+        if self.viewport.pitch == -90:
+            self.viewport.distance = max(self.viewport.distance, self.viewport.top_distance)
+        self.viewport.last_frame_key = None
+        if self.sim.tracking:
+            for key, control in self.camera_settings.items():
+                control.setValue(round(getattr(self.sim.tracking, key)))
+        self.camera_view.clear()
+        self.workspace_view.clear()
+        self.set_status(f"Terrain resized to {side} × {side} mm.", "success")
 
     def set_floor_color(self, name):
         self.sim.set_floor_color(name)
@@ -469,72 +1315,140 @@ class Window(Qt.QMainWindow):
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
         self.inputs = {}
-        motions = {
-            "M1": "↔  Left / right",
-            "M2": "↕  Up / down",
-            "M3": "↕  Up / down",
-            "M4": "↕  Up / down",
-            "M5": "↷ CW / CCW ↶",
-            "M6": "Close / open",
-        }
+        grid.setVerticalSpacing(3)
         for row, (name, config) in enumerate(self.config["motors"].items()):
             label = Qt.QLabel(config["label"])
             label.setObjectName("motorLabel")
             grid.addWidget(label, row, 0)
             slider = TouchSlider()
-            slider.setRange(round(config["min"]*10), round(config["max"]*10))
-            unit = "% open" if name == "M6" else "°"
+            slider.setMinimumWidth(72)
+            minimum, maximum = self.motor_display_range(name, config)
+            slider.setRange(round(minimum * 10), round(maximum * 10))
+            slider.setInvertedAppearance(name != "M6")
+            slider.setInvertedControls(name != "M6")
             detail = f"{config['label']} in " + ("percent open." if name == "M6" else "degrees.")
+            if name in ("M2", "M3", "M4"):
+                detail += " Positive on the left raises the joint in the left-facing working pose."
             if name == "M5":
                 detail += " Viewed from the gripper tip toward the wrist, decreasing the angle rotates clockwise and increasing it rotates counterclockwise."
             slider.setAccessibleName(f"{name} {detail}")
             slider.setToolTip(detail)
-            slider_column = Qt.QVBoxLayout()
-            slider_column.setSpacing(1)
-            slider_column.addWidget(slider)
-            motion = Qt.QLabel(f"{motions[name]} · {unit}")
-            motion.setToolTip(detail)
-            motion.setStyleSheet("color: #385777; font-size: 11px; font-weight: 600;")
-            motion.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            slider_column.addWidget(motion)
-            grid.addLayout(slider_column, row, 1)
+            grid.addWidget(slider, row, 1)
             spin = Qt.QDoubleSpinBox()
+            spin.setFixedWidth(78)
             spin.setDecimals(1)
-            spin.setRange(config["min"], config["max"])
+            spin.setRange(minimum, maximum)
             spin.setSuffix(" %" if name == "M6" else "°")
             spin.setButtonSymbols(Qt.QAbstractSpinBox.ButtonSymbols.NoButtons)
             spin.setKeyboardTracking(False)
             grid.addWidget(spin, row, 2)
             slider.valueChanged.connect(lambda value, spin=spin: spin.setValue(value/10))
-            spin.valueChanged.connect(lambda value, name=name: self.set_motor(name, value))
+            spin.valueChanged.connect(lambda value, name=name: self.set_motor(name, self.display_angle(name, value)))
             self.inputs[name] = slider, spin
             self.set_motor(name, self.goal[name])
             reset_column = Qt.QVBoxLayout()
-            button(reset_column, "↺", lambda name=name, value=config["home"]: self.set_motor(name, value),
-                   description=f"Return {name} {config['label']} to its configured home value.")
+            reset = button(reset_column, "↺", lambda name=name, value=config["home"]: self.set_motor(name, value),
+                           description=f"Return {name} {config['label']} to its configured home value.")
+            reset.setFixedWidth(34)
             grid.addLayout(reset_column, row, 3)
 
     def set_motor(self, name, value):
+        if self.grab_motion is None:
+            self.display_motor(name, value)
+        else:
+            self.display_motor(name, self.goal[name])
+
+    def display_motor(self, name, value):
+        motor = self.control_config()["motors"][name]
+        value = max(motor["min"], min(motor["max"], value))
         self.goal[name] = value
-        for widget, display in zip(self.inputs[name], (round(value*10), value)):
+        angle = self.display_angle(name, value)
+        for widget, display in zip(self.inputs[name], (round(angle * 10), angle)):
             with QtCore.QSignalBlocker(widget):
                 widget.setValue(display)
 
+    @staticmethod
+    def display_angle(name, value):
+        return -value if name in ("M2", "M3", "M4") else value
+
+    def motor_display_range(self, name, motor):
+        return sorted(self.display_angle(name, motor[limit]) for limit in ("min", "max"))
+
+    def control_config(self):
+        return self.config if self.sync else self.sim.arm.config
+
+    def toggle_camera_mode(self, name):
+        self.viewport.action(name)
+        for mode, control in self.camera_modes.items():
+            control.setChecked(mode == self.viewport.mode)
+
+    def zoom_view(self, step):
+        self.viewport.zoom(step)
+        self.viewport.draw(self.sim, self.sim.measured_simulation())
+
+    def drag_joint(self, name, pixels):
+        if not self.local_objects() or self.latched or self.paused:
+            return
+        value = round(self.goal[name] + .35 * pixels, 1)
+        self.set_motor(name, value)
+
+    def update_simulation_joint_limits(self):
+        motors = self.control_config()["motors"]
+        for name in ("M2", "M3"):
+            minimum, maximum = self.motor_display_range(name, motors[name])
+            slider, spin = self.inputs[name]
+            for widget, low, high in ((slider, round(minimum * 10), round(maximum * 10)), (spin, minimum, maximum)):
+                with QtCore.QSignalBlocker(widget):
+                    widget.setRange(low, high)
+            self.set_motor(name, self.goal[name])
+
     def objects(self):
         layout = self.group("Objects (Simulator)")
-        shape_row = Qt.QHBoxLayout()
-        layout.addLayout(shape_row)
-        self.checks = {}
-        self.scene_objects = {}
-        for name, (_, color) in SHAPES.items():
-            check = Qt.QCheckBox(name)
-            rgb = QtGui.QColor.fromRgbF(*color).name()
-            check.setIcon(self.shape_icon(name, QtGui.QColor(rgb)))
-            check.setStyleSheet(f"QCheckBox {{border-bottom: 3px solid {rgb}; padding: 7px 2px;}}")
-            check.setToolTip(f"Check to add a {name.lower()}. Uncheck to remove it.")
-            check.toggled.connect(lambda checked, name=name: self.toggle_object(name, checked))
-            shape_row.addWidget(check)
-            self.checks[name] = check
+        scroll = self.object_library = Qt.QScrollArea()
+        scroll.setAccessibleName("Object library")
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setFrameShape(Qt.QFrame.Shape.NoFrame)
+        tile_width, tile_height, gap = 78, 65, 3
+        scroll.setFixedHeight(2 * tile_height + gap)
+        panel = Qt.QWidget()
+        grid = Qt.QGridLayout(panel)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(gap)
+        grid.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.object_tiles = {}
+        for index, (key, profile) in enumerate(self.object_profiles.items()):
+            renderer = QtSvg.QSvgRenderer(profile["image_path"])
+            if not renderer.isValid():
+                raise ValueError(f"Invalid SVG thumbnail for {key}")
+            image = QtGui.QPixmap(36, 36)
+            image.fill(QtCore.Qt.GlobalColor.transparent)
+            painter = QtGui.QPainter(image)
+            renderer.render(painter)
+            painter.end()
+            name = profile["name"]
+            approximate = profile.get("approximation")
+            shape = profile["shape"]
+            display = {"triangular_prism": "Tri. prism", "parallelepiped": "Parallel."}.get(shape, shape.title())
+            tile = ObjectTile(key)
+            tile.setText(display + (" *" if approximate else ""))
+            tile.setAccessibleName(name)
+            size = " ? ".join(f"{value:g}" for value in profile["simulation_size_mm"])
+            tooltip = f"{name}, {size} mm"
+            if approximate:
+                tooltip += f". Simulation approximation: {approximate}"
+            tooltip += ". Drag onto the terrain or click to place automatically."
+            tile.setToolTip(tooltip)
+            tile.setIcon(QtGui.QIcon(image))
+            tile.setIconSize(image.size())
+            tile.setFixedSize(tile_width, tile_height)
+            tile.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            tile.clicked.connect(lambda checked=False, key=key: self.spawn_object(key))
+            grid.addWidget(tile, index // 4, index % 4)
+            self.object_tiles[key] = tile
+        scroll.setWidget(panel)
+        layout.addWidget(scroll)
 
     @staticmethod
     def zoom_icon(zoom_in):
@@ -556,36 +1470,29 @@ class Window(Qt.QMainWindow):
         return QtGui.QIcon(pixmap)
 
     @staticmethod
-    def shape_icon(name, color):
-        pixmap = QtGui.QPixmap(22, 22)
+    def gripper_icon(opened):
+        pixmap = QtGui.QPixmap(24, 24)
         pixmap.fill(QtCore.Qt.GlobalColor.transparent)
         painter = QtGui.QPainter(pixmap)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(color.darker(150))
-        painter.setBrush(color)
-        if name == "Ball":
-            light = QtGui.QRadialGradient(8, 7, 13)
-            light.setColorAt(0, color.lighter(160))
-            light.setColorAt(1, color.darker(140))
-            painter.setBrush(light)
-            painter.drawEllipse(3, 3, 16, 16)
-        else:
-            width = 16 if name == "Block" else 13
-            height = 7 if name == "Block" else 12
-            painter.drawRoundedRect(2, 7, width, height, 2 if name == "Cylinder" else 0,
-                                    2 if name == "Cylinder" else 0)
-            painter.setBrush(color.lighter(145))
-            if name == "Cylinder":
-                painter.drawEllipse(2, 4, width, 6)
-            else:
-                painter.drawPolygon(QtGui.QPolygon([
-                    QtCore.QPoint(x, y) for x, y in ((2, 7), (6, 4), (width+6, 4), (width+2, 7))
-                ]))
+        pen = QtGui.QPen(QtGui.QColor("#123966"), 2)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawLine(12, 3, 12, 7)
+        painter.drawLine(6, 7, 18, 7)
+        for direction in (-1, 1):
+            joint = 12 + direction * 6
+            tip = 12 + direction * (9 if opened else 4)
+            painter.drawLine(joint, 7, tip, 14)
+            painter.drawLine(tip, 14, tip, 19)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.setBrush(QtGui.QColor("#075eef"))
+        painter.drawRoundedRect(10, 15 if not opened else 19, 4, 4, 1, 1)
         painter.end()
         return QtGui.QIcon(pixmap)
 
     def connection(self):
-        layout = self.group("Connection & Status")
+        layout = self.group("Robot Status")
         panel = layout.parentWidget()
         panel.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.ActionsContextMenu)
         panel.setToolTip("Right-click the panel for robot safety controls.")
@@ -607,8 +1514,15 @@ class Window(Qt.QMainWindow):
         self.connection_label.setWordWrap(True)
         layout.addWidget(self.connection_label)
         self.message = Qt.QLabel()
+        self.message.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
+
+    def set_status(self, text, outcome=None):
+        colors = {"error": ("Error: ", "#b91c1c"), "success": ("Successful: ", "#08752c")}
+        prefix, color = colors.get(outcome, ("", "#142540"))
+        self.message.setStyleSheet(f"color: {color};")
+        self.message.setText(prefix + text)
 
     def toolbar(self, outer):
         row = Qt.QHBoxLayout()
@@ -621,6 +1535,16 @@ class Window(Qt.QMainWindow):
         button(row, "Stop", lambda: self.inhibit("stop"), "stop")
         button(row, "Emergency Stop", self.emergency, "stop")
         button(row, "Run", self.resume, "run")
+        self.grab_button = button(row, "Grab", self.grab_selected,
+                                  description="Grab. Pick up and lift the highlighted simulator object.")
+        self.ungrab_button = button(row, "Ungrab", self.ungrab,
+                                    description="Ungrab. Open the gripper and release the held object.")
+        for name, control, opened in (("Grab", self.grab_button, False), ("Ungrab", self.ungrab_button, True)):
+            control.setAccessibleName(name)
+            control.setText("")
+            control.setIcon(self.gripper_icon(opened))
+            control.setIconSize(QtCore.QSize(24, 24))
+            control.setEnabled(False)
         button(row, "Pause", self.pause)
         self.speed = TouchSlider()
         self.speed.setRange(1, 100)
@@ -630,26 +1554,30 @@ class Window(Qt.QMainWindow):
         self.speed_label = Qt.QLabel()
         row.addWidget(self.speed_label)
 
-    def toggle_object(self, name, checked):
-        if self.armed or self.sync:
-            self.inhibit("disarm")
-        if checked:
-            try:
-                self.scene_objects[name] = self.sim.add(name)
-            except ValueError as exc:
-                self.message.setText(str(exc))
-                with QtCore.QSignalBlocker(self.checks[name]):
-                    self.checks[name].setChecked(False)
-        else:
-            self.sim.remove(self.scene_objects.pop(name))
-
     def mode(self, sync):
         changed = sync != self.sync
+        if changed:
+            self.cancel_grab()
+            self.ungrab_pending = False
         if not sync and self.sync:
             self.inhibit("disarm")
             if self.worker:
                 self.worker.ending.set()
         self.sync = sync
+        self.terrain_menu.setEnabled(not sync)
+        self.update_simulation_joint_limits()
+        if changed:
+            self.sim.end_object_drag()
+            self.sim.select_instance(None)
+            self.selection_changed()
+        if changed and self.sim.tracking:
+            self.sim.tracking.invalidate()
+        if changed:
+            self.remote_sequence = -1
+            self.remote_image_sequence = -1
+            self.remote_objects = {}
+            self.sim.show_observations({})
+            self.camera_view.clear()
         self.sim_nav.setChecked(not sync)
         self.real_nav.setChecked(sync)
         if changed and sync and self.settings.auto_sync and not self.worker and os.environ.get("ARM_TOKEN"):
@@ -662,11 +1590,11 @@ class Window(Qt.QMainWindow):
             self.playback = self.paused_offset = None
             return
         if not self.sync:
-            self.message.setText("Select Real Robot in the top bar to connect.")
+            self.set_status("Select Real Robot in the top bar to connect.", "error")
             return
         token = os.environ.get("ARM_TOKEN", "")
         if not token:
-            self.message.setText("Set ARM_TOKEN in the process environment before connecting.")
+            self.set_status("Set ARM_TOKEN in the process environment before connecting.", "error")
             return
         scheme = os.environ.get("ARM_SCHEME", "ws")
         host = self.host.text().strip()
@@ -675,7 +1603,7 @@ class Window(Qt.QMainWindow):
         rate = number(float(os.environ.get("ARM_RATE", "20")), 2, 50)
         self.worker = Network(f"{scheme}://{host}:{self.port.value()}", token, rate, self.sim.arm.readiness.digest)
         self.worker.changed.connect(self.ack)
-        self.worker.failed.connect(self.message.setText)
+        self.worker.failed.connect(lambda message: self.set_status(message, "error"))
         self.worker.finished.connect(self.disconnected)
         self.last_ack = 0
         self.arm_pending = False
@@ -683,6 +1611,8 @@ class Window(Qt.QMainWindow):
         self.worker.start()
 
     def disconnected(self):
+        self.remote_sequence = -1
+        self.remote_image_sequence = -1
         self.worker.deleteLater()
         self.worker = None
         self.status = {}
@@ -691,10 +1621,18 @@ class Window(Qt.QMainWindow):
         describe_button(self.connect_button, "Connect")
 
     def ack(self, status):
+        first_status = not self.status
+        new_camera = status.get("object_tracking")
+        previous_camera = self.status.get("object_tracking")
+        if (new_camera and previous_camera and new_camera["sequence"] == previous_camera["sequence"]
+                and "preview_jpeg" in previous_camera and "preview_jpeg" not in new_camera):
+            new_camera["preview_jpeg"] = previous_camera["preview_jpeg"]
         self.status = status
         self.last_ack = time.monotonic()
         if status.get("fault") or status.get("error"):
-            self.message.setText(status.get("fault") or status["error"])
+            self.set_status(status.get("fault") or status["error"], "error")
+        elif first_status:
+            self.set_status("Connected to the robot server.", "success")
         if status.get("state") != "armed":
             if status.get("command") == "arm":
                 self.arm_pending = False
@@ -705,13 +1643,14 @@ class Window(Qt.QMainWindow):
             self.armed = True
             self.arm_pending = False
             self.last_sent = None
+            self.set_status("Robot armed. Press Run to start synchronized targets.", "success")
 
     def arm(self):
         if not self.worker or not self.sync or self.latched or self.status.get("state") != "disarmed":
             return
         calibration = fingerprint(self.config)
         if self.status.get("calibration") != calibration:
-            self.message.setText("Client and server calibration fingerprints differ.")
+            self.set_status("Client and server calibration fingerprints differ.", "error")
             return
         hardware = self.status.get("backend") == "pca9685"
         confirmation = not hardware or Qt.QMessageBox.question(
@@ -722,9 +1661,12 @@ class Window(Qt.QMainWindow):
             self.paused = True
             self.worker.send("arm", calibration=calibration, motion_digest=self.sim.arm.readiness.digest,
                              initial_pose_confirmed=hardware)
-            self.message.setText("Press Run to start synchronized targets after arming.")
+            self.set_status("Waiting for the controller to confirm arming.")
 
     def inhibit(self, command):
+        if command != "disarm":
+            self.cancel_grab()
+            self.ungrab_pending = False
         was_arming = self.arm_pending
         self.armed = self.arm_pending = False
         self.last_sent = None
@@ -738,7 +1680,7 @@ class Window(Qt.QMainWindow):
             else:
                 self.sim.arm.stop()
             for name, value in self.sim.measured_simulation().items():
-                motor = self.config["motors"][name]
+                motor = self.control_config()["motors"][name]
                 self.set_motor(name, max(motor["min"], min(motor["max"], value)))
             self.sim.arm._seed(self.goal)
             self.sim.last_target = None
@@ -776,6 +1718,8 @@ class Window(Qt.QMainWindow):
                 self.start_playback()
 
     def start_playback(self):
+        if self.grab_motion is not None:
+            return
         offset = self.paused_offset
         if self.armed and Qt.QMessageBox.question(
             self, "Authorize physical replay", "Send this validated recording to the armed controller?"
@@ -787,6 +1731,8 @@ class Window(Qt.QMainWindow):
             self.play_index = 0
 
     def record(self):
+        if self.grab_motion is not None:
+            return
         if self.recording is None:
             self.recording = time.monotonic()
             self.capture = []
@@ -797,34 +1743,49 @@ class Window(Qt.QMainWindow):
             path, _ = Qt.QFileDialog.getSaveFileName(self, "Save Recording", "arm.json", "JSON (*.json)")
             if path and self.capture:
                 try:
-                    save_recording(path, self.config, self.capture)
+                    extended = any(frame["motors"][name] > self.config["motors"][name]["max"]
+                                   for frame in self.capture for name in ("M2", "M3"))
+                    save_recording(path, self.sim.arm.config if extended else self.config, self.capture)
+                    self.set_status("Recording saved.", "success")
                 except (OSError, ValueError) as exc:
-                    self.message.setText(str(exc))
+                    self.set_status(str(exc), "error")
 
     def load(self):
         path, _ = Qt.QFileDialog.getOpenFileName(self, "Open Recording", "", "JSON (*.json)")
         if path:
             try:
-                frames = load_recording(path, self.config)
+                try:
+                    frames = load_recording(path, self.config)
+                except ValueError:
+                    if self.sync or self.sim.legacy:
+                        raise
+                    frames = load_recording(path, self.sim.arm.config)
                 self.playback = self.paused_offset = None
                 self.frames = frames
-                self.message.setText("Recording loaded. Press Run to replay.")
+                self.set_status("Recording loaded. Press Run to replay.", "success")
             except (OSError, ValueError) as exc:
-                self.message.setText(str(exc))
+                self.set_status(str(exc), "error")
 
     def show_settings(self):
         Qt.QMessageBox.information(self, "Configuration and Calibration",
-            f"Model: {self.config['model']}\nCalibration: {self.config['calibration']}\n"
-            "Host and port are in Connection & Status. Update installation settings in the client environment file. "
+            f"Model: {self.sim.arm.get_robot_model()['name']}\nCalibration: {self.config['calibration']}\n"
+            "Host and port are in Robot Status. Update installation settings in the client environment file. "
             "Calibrate individual servos during hardware commissioning, then load the same motor configuration on both systems.")
 
     def limits(self):
-        Qt.QMessageBox.information(self, "Motor Limits", "\n".join(
-            f"{key} {m['label']}: {m['min']} to {m['max']}" for key, m in self.config["motors"].items()))
+        lines = []
+        for name, motor in self.control_config()["motors"].items():
+            low, high = self.motor_display_range(name, motor)
+            lines.append(f"{name} {motor['label']}  {low:g} to {high:g}")
+        Qt.QMessageBox.information(self, "Motor Limits", "\n".join(lines))
 
     def help(self):
         Qt.QMessageBox.information(self, "Robotic Arm Control",
-            "Drag the viewport to orbit. Use the wheel to zoom. Check a shape to add it and uncheck it to remove it. "
+            "Turn on Orbit to rotate the view or Pan to move it. Press the active button again to turn it off. "
+            "Drag the base, wrist roll, or gripper sideways, "
+            "or drag a shoulder, elbow, or wrist pitch link up or down. "
+            "Pinch or use the wheel to zoom. Drag an object tile onto the terrain or click it to place automatically. "
+            "Drag an object to move it, or select it and click the trash button. "
             "Real Robot mode requires connection, matching calibration, Arm and Run.")
 
     def tick(self):
@@ -845,7 +1806,10 @@ class Window(Qt.QMainWindow):
                 self.playback = self.frames = None
         speed = self.speed.value()
         self.speed_label.setText(f"{speed/100:.2f}×")
-        if not self.paused and not self.latched:
+        if self.grab_motion is not None:
+            if not self.paused and not self.latched:
+                self.advance_grab(max(1, min(6, round(dt * 60))))
+        elif not self.paused and not self.latched:
             self.sim.step(self.goal, speed, dt)
             snapshot = (dict(self.goal), speed)
             if self.worker and self.sync and self.armed and not stale and snapshot != self.last_sent:
@@ -853,9 +1817,17 @@ class Window(Qt.QMainWindow):
                 self.last_sent = snapshot
         if self.recording is not None:
             self.capture.append(dict(time=now-self.recording, motors=dict(self.goal), speed=speed))
+        if self.ungrab_pending and self.sim.grasp is None:
+            self.ungrab_pending = False
+            self.set_status("Object released.", "success")
         state = self.status.get("state")
         sim_status = "Stopped" if self.latched else ("Paused" if self.paused else "Running")
-        status_lines = [f"Simulator {sim_status} · Contacts: {self.sim.collision_status()}"]
+        measured_angles = self.sim.measured_simulation()
+        status_lines = [f"Simulator {sim_status} · Terrain {self.sim.side_mm:g} × {self.sim.side_mm:g} mm"
+                        f" · Contacts: {self.sim.collision_status()}",
+                        f"Simulated base {measured_angles['M1']:.1f}° · Target {self.goal['M1']:.1f}°"]
+        if self.sim.grasp:
+            status_lines.append(f"Holding object · Simulated jaws {measured_angles['M6']:.0f}% open")
         if self.worker:
             link = "Connecting / stale" if stale else "Connected"
             activity = "Active" if self.armed and not self.paused else "Inactive"
@@ -864,18 +1836,18 @@ class Window(Qt.QMainWindow):
                 connection.insert(1, state)
             status_lines.insert(0, " · ".join(connection))
         self.connection_label.setText("\n".join(status_lines))
+        self.update_delete_button()
         self.arm_action.setEnabled(self.sync and not self.latched and not stale
                                    and not self.arm_pending and state == "disarmed")
-        self.viewport.draw(self.sim, self.sim.measured_simulation())
+        self.viewport.draw(self.sim, measured_angles)
+        self.update_tracking()
 
     def closeEvent(self, event):
+        self.cancel_grab()
         if self.worker:
             self.worker.ending.set()
             self.worker.wait(4500)
-        try:
-            self.sim.arm.stop_robot()
-        finally:
-            self.sim.pb.disconnect()
+        self.sim.close()
         super().closeEvent(event)
 
 
@@ -885,10 +1857,12 @@ QWidget { font-family: 'Segoe UI'; font-size: 13px; color: #142540; }
 QFrame#header { background: #081d3c; border-radius: 9px; }
 QFrame#stage { background: #000; border-radius: 9px; }
 QLabel#title { color: white; font-size: 23px; font-weight: 700; padding: 5px 15px; }
-QLabel#motorLabel { color: #b91c1c; font-size: 20px; font-weight: 700; }
-QGroupBox { font-weight: 700; background: #f7faff; border: 1px solid #b7c9e1;
-            border-radius: 7px; margin-top: 19px; padding-top: 8px; }
-QGroupBox::title { subcontrol-origin: margin; left: 7px; color: white; background: #123966;
+QLabel#motorLabel { color: #b91c1c; font-size: 17px; font-weight: 700; }
+QToolButton#modelThumbnail { border: 2px solid #b7c9e1; border-radius: 6px; padding: 2px; }
+QToolButton#modelThumbnail:checked { border-color: #075eef; background: #e1edff; }
+QGroupBox { color: #08752c; font-size: 17px; font-weight: 900; background: #f7faff; border: 1px solid #b7c9e1;
+            border-radius: 7px; margin-top: 24px; padding-top: 8px; }
+QGroupBox::title { subcontrol-origin: margin; left: 7px; color: #08752c; background: #ffdc54;
                   border-radius: 4px; padding: 2px 9px; }
 QPushButton { background: #edf3fc; border: 1px solid #aabfdc; border-radius: 6px;
               padding: 6px 10px; font-weight: 600; }
@@ -896,6 +1870,8 @@ QFrame#header QPushButton, QFrame#stage QPushButton { background: #152d50; color
 QFrame#stage QPushButton[viewportTool="true"] { font-family: 'Segoe UI Symbol'; font-size: 20px; min-width: 26px; }
 QPushButton:checked, QFrame#header QPushButton:checked, QPushButton[role="primary"] {
               background: #075eef; color: white; }
+QFrame#stage QPushButton[cameraMode="true"] { border: 2px solid #425978; }
+QFrame#stage QPushButton[cameraMode="true"]:checked { background: #152d50; border-color: #3399ff; }
 QPushButton[role="stop"] { background: #c71f32; color: white; }
 QPushButton[role="run"] { background: #178743; color: white; }
 QPushButton:disabled { color: #687b94; }
@@ -910,9 +1886,8 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     try:
-        settings = load_settings()
         path = os.environ.get("ARM_CONFIG")
-        window = Window(load_config(path) if path else load_config(), settings)
+        window = Window(load_config(path) if path else load_config())
     except (OSError, ValueError, KeyError, StartupError) as exc:
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1

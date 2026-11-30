@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "sphere_pink",
+  "name": "Pink Sphere",
+  "shape": "sphere",
+  "color": {
+    "name": "pink",
+    "hex": "#DC8C98"
+  },
+  "dimensions_mm": {
+    "diameter": 18
+  },
+  "image": "images/sphere_pink.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}

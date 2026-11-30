@@ -1,8 +1,26 @@
 # Shared robotic arm library
 
+`RobotArm` exposes model selection, dimensions, gripper capacity, and simulator tracking and grasp preview. See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md).
+
 The Windows simulator and Raspberry Pi server use the same `robotic_arm` package. Install from the repository root with `python -m pip install -e .`, or run the platform initializer in `config/` to install the app and its dependencies. The package extras are `.[simulator]` for PyBullet and `.[hardware]` for ServoKit. Qt and WebSocket transport belong to the applications.
 
 From any working directory, the source installation reads the repository’s `python/.env`. Set `ROBOT_ENV_PATH` or pass `env_path` with an absolute path for another deployment. A wheel-only deployment should supply an absolute `env_path` and `calibration_path` to `RobotArm`. Distribute the shared settings on both hosts, and keep `ARM_TOKEN` in the process environment. The apps compare a digest of the motion defaults and calibration before synchronizing.
+
+## Object library
+
+`list_object_profiles()` returns the kit profiles in JSON index order. `get_object_profile(profile_id)` retrieves one profile, including its catalog dimensions and any provisional simulation dimensions. The catalog lives under `objects_db/` by default. `OBJECTS_DB_DIR` is resolved relative to the repository root.
+
+On the `RobotArm` attached to a PyBullet `Simulator`, `add_object(profile_id, pose=None)` places a new UUID instance. An explicit pose is an `(x_mm, y_mm)` terrain point. Use `select_object(instance_id)`, `move_object(instance_id, x_mm, y_mm)` and `delete_object(instance_id)` to edit virtual instances. `get_objects()` includes virtual instances and camera observations with distinct `source` values. `get_object_observations()` returns the tracking results alone. Virtual edits affect the current scene. Grasp preview continues to use camera observations.
+
+Use `arm.grip_object(profile_id, x_mm, y_mm)` for a local ROT3U simulator pickup. Coordinates are millimeters relative to the base. The call finds a matching virtual object within 5 mm, uses the profile dimensions and resting orientation to choose jaw alignment, and runs a straight-down approach, close, and lift. It returns the instance ID, grasp width, and measured lift after confirming both jaws contact the target. Unreachable or obstructed pickups raise `MotionError`.
+
+```python
+arm = scene.arm  # An initialized robotic_arm_simulator.Simulator
+arm.add_object("cube_blue", (-185, 0))
+result = arm.grip_object("cube_blue", x_mm=-185, y_mm=0)
+```
+
+If you already have an instance ID, call `arm.select_object(instance_id)` then `arm.grip_selected_object()`. The simulator’s **Grab** button uses `begin_grip_selected_object()`, which returns an iterator for advancing the same pickup while the UI stays responsive.
 
 ```python
 from robotic_arm import RobotArm

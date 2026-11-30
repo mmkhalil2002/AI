@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "triangular_prism_red",
+  "name": "Red Triangular Prism",
+  "shape": "triangular_prism",
+  "color": {
+    "name": "red",
+    "hex": "#CF4035"
+  },
+  "dimensions_mm": {
+    "triangle_base": 34,
+    "indicated_side": 24,
+    "depth": 18,
+    "triangle_height": null
+  },
+  "image": "images/triangular_prism_red.svg",
+  "image_type": "illustrative_vector",
+  "material": "wood",
+  "mass_g": null,
+  "quantity_per_color": null,
+  "source": "references/product_1.png",
+  "geometry_verified": false
+}
