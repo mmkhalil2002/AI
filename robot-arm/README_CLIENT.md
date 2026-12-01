@@ -1,5 +1,7 @@
 # Windows 11 client
 
+For the end-user installer, desktop shortcut, and uninstaller, see the [installation guide](install/README.md#windows-desktop-client).
+
 See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md) for the model menu, object catalog and simulator camera workflow.
 
 From any working directory in PowerShell, launch the client with:
@@ -18,7 +20,7 @@ Hover over a button to see what its current action does.
 
 Use the sliders, numeric inputs and individual reset buttons to set motor targets. On a touchscreen, touch anywhere on a motor or Speed slider and drag to adjust it. The default simulation calibration centers Base Rotation (M1) at the calibrated front-facing 0° position and allows −180° to +180°.
 
-The **Motor Controls** sliders show the motion and units. M1 turns left or right. M2–M4 tilt up or down. M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving the M5 slider left decreases the angle and turns it clockwise, and moving it right increases the angle and turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
+The **Motor Controls** sliders show the motion and units. M1 turns left or right. M2–M4 tilt up or down. In Simulator mode, increasing the M2 or M3 angle turns the shoulder or elbow counterclockwise in the current camera view. Orbiting to the opposite side can reverse the signs shown in those controls without moving the arm. M5 twists clockwise (CW) or counterclockwise (CCW). Viewed from the gripper tip toward the wrist, moving the M5 slider left decreases the angle and turns it clockwise, and moving it right increases the angle and turns it counterclockwise. M1–M5 use degrees (°). M6 uses percent open, with 0% closed and 100% open.
 
 In **Objects (Simulator)**, drag a tile onto a clear spot on the terrain or click it for automatic placement. The four-column library scrolls through 35 profiles from `objects_db/index.json`. Drag an instance to move it. The blue outline stays for 10 seconds after release, during which the trash button can delete the selected instance. **Scene → Reset virtual objects** clears the scene. The starred tiles use provisional geometry. Camera observations in **Real Robot** are read-only. Simulated contacts are shown in **Robot Status**.
 

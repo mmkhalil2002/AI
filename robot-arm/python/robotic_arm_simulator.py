@@ -11,7 +11,7 @@ from robotic_arm import MotionError, RobotArm
 from robotic_arm.backends.pybullet import PyBulletBackend
 from robotic_arm.object_profiles import SHAPES as PROFILE_SHAPES
 from robotic_arm.protocol import ROOT, number
-from robotic_arm.profiles import build_urdf, load_profile, workspace
+from robotic_arm.profiles import WRIST_ROLL_ZERO_DEGREES, build_urdf, load_profile, workspace
 from robotic_arm.settings import load_settings
 
 SHAPES = {
@@ -179,7 +179,7 @@ class Simulator:
     def resize_terrain(self, side_mm):
         if side_mm == self.side_mm:
             return
-        if side_mm not in self.terrain_sizes():
+        if side_mm not in self.terrain_sizes() and side_mm != 400:
             raise ValueError("Choose a terrain size based on the arm length")
         if self.dragged_object is not None or self.grasp or self.grasp_target is not None:
             raise ValueError("Finish moving or holding the object before resizing the terrain")
@@ -277,6 +277,25 @@ class Simulator:
                 self.update_grasp(goal["M6"])
         if self.legacy:
             self.update_grasp(goal["M6"])
+        if steps and self.objects:
+            self.catch_fallen_objects()
+
+    def catch_fallen_objects(self):
+        backdrop_low, backdrop_high = self.pb.getAABB(self.backdrop)
+        for instance, item in self.objects.items():
+            if instance == self.dragged_object or (self.grasp and instance == self.grasp[0]):
+                continue
+            body = item["body"]
+            low, high = self.pb.getAABB(body)
+            if high[2] >= backdrop_low[2]:
+                continue
+            center, orientation = self.pb.getBasePositionAndOrientation(body)
+            # Catch objects that miss the backdrop on its nearest visible edge.
+            x, y = (min(max(center[i], backdrop_low[i] + center[i] - low[i]),
+                        backdrop_high[i] + center[i] - high[i]) for i in range(2))
+            z = backdrop_high[2] + center[2] - low[2] + .001
+            self.pb.resetBasePositionAndOrientation(body, (x, y, z), orientation)
+            self.pb.resetBaseVelocity(body, (0, 0, 0), (0, 0, 0))
 
     def collision_status(self):
         contacts = self.pb.getContactPoints(bodyA=self.robot)
@@ -354,13 +373,30 @@ class Simulator:
         if len(matches) != 1:
             raise MotionError("Expected one matching object within 5 mm of the supplied location")
         key, item, position, orientation = matches[0]
+        reference = self.measured_simulation()
         descent, lift, span, approach_height = self.plan_catalog_grasp(
-            profile["simulation_size_mm"], position, orientation, guide=True)
+            profile["simulation_size_mm"], position, orientation, shape=item["name"], guide=True,
+            reference=reference)
+        tip = self.grasp_tip_position()
+        first_pose = descent[0]
+        pitch_axes = ("M2", "M3", "M4")
+        already_above = (
+            reference["M6"] >= 99
+            and math.dist(tip[:2], position[:2]) <= .006
+            and self.pb.getAABB(item["body"])[1][2] + .002 <= tip[2] < approach_height
+            and abs(sum(reference[name] - first_pose[name] for name in pitch_axes)) <= 8
+            and all(abs(reference[name] - first_pose[name]) <= 5 for name in ("M1", "M5"))
+        )
         self.grasp_target = key
         try:
-            retract = self.grasp_retraction_pose(approach_height)
-            if retract is not None:
-                yield from self.grasp_move(retract, item["body"], speed, retracting=True)
+            if already_above:
+                height_step = (approach_height - position[2]) / (len(descent) - 1)
+                first_step = min(len(descent) - 1, math.ceil((approach_height - tip[2]) / height_step))
+                descent = descent[first_step:]
+            else:
+                retract = self.grasp_retraction_pose(approach_height, tip)
+                if retract is not None:
+                    yield from self.grasp_move(retract, item["body"], speed, retracting=True)
             for pose in descent:
                 yield from self.grasp_move(dict(pose, M6=100), item["body"], speed)
             yield from self.grasp_move(dict(descent[-1], M6=0), item["body"], speed, closing=True)
@@ -389,16 +425,26 @@ class Simulator:
             return False
         position, orientation = self.pb.getBasePositionAndOrientation(item["body"])
         try:
-            self.plan_catalog_grasp(tuple(value * 1000 for value in item["size"]), position, orientation)
+            self.plan_catalog_grasp(tuple(value * 1000 for value in item["size"]), position, orientation,
+                                    shape=item["name"])
         except MotionError:
             return False
         return True
 
-    def plan_catalog_grasp(self, dimensions, position, orientation, *, guide=False):
-        roll, pitch, object_yaw = self.pb.getEulerFromQuaternion(orientation)
-        if max(abs(roll), abs(pitch)) > math.radians(8):
-            raise MotionError("Pickup requires the object's normal resting orientation")
-        width, length, height = dimensions
+    def plan_catalog_grasp(self, dimensions, position, orientation, *, shape=None, guide=False, reference=None):
+        if shape in ("Cube", "Block"):
+            rotation = self.pb.getMatrixFromQuaternion(orientation)
+            vertical = max(range(3), key=lambda axis: abs(rotation[6 + axis]))
+            if abs(rotation[6 + vertical]) < math.cos(math.radians(8)):
+                raise MotionError("The block is tilted. Let it rest flat on the tabletop before picking it up.")
+            horizontal_x, horizontal_y = (axis for axis in range(3) if axis != vertical)
+            width, length, height = (dimensions[axis] for axis in (horizontal_x, horizontal_y, vertical))
+            object_yaw = math.atan2(rotation[3 + horizontal_x], rotation[horizontal_x])
+        else:
+            roll, pitch, object_yaw = self.pb.getEulerFromQuaternion(orientation)
+            if max(abs(roll), abs(pitch)) > math.radians(8):
+                raise MotionError("Pickup requires the object's normal resting orientation")
+            width, length, height = dimensions
         span = min(width, length)
         capacity = self.arm.get_gripper_capacity()["max_gap_mm"]
         if span + 2 * self.arm.settings.open_clearance > capacity:
@@ -415,9 +461,10 @@ class Simulator:
         descent_count = len(heights)
         heights.extend(approach_height + clearance * i / 4 for i in range(1, 9))
         try:
-            poses = [self.vertical_grasp_pose(position[:2], z, axis_angles) for z in heights]
+            poses = self.grasp_path(position[:2], heights, axis_angles, reference=reference)
         except MotionError as exc:
-            tilted = self.angled_grasp_path(position[:2], heights, object_yaw, width, length, capacity)
+            tilted = self.angled_grasp_path(position[:2], heights, object_yaw, width, length, capacity,
+                                           reference=reference)
             if tilted is None:
                 radius = math.hypot(*position[:2]) * 1000
                 reachable = self.grasp_radius_range_mm(heights) if guide else None
@@ -431,12 +478,15 @@ class Simulator:
         lift = list(reversed(descent[:-1])) + poses[descent_count:]
         return descent, lift, span, approach_height
 
-    def grasp_retraction_pose(self, clearance_height):
+    def grasp_tip_position(self):
         grip = self.arm.get_robot_dimensions()["wrist_to_grip"] / 1000
         finger = grip - min(.012, grip / 3)
         _, _, _, _, wrist, rotation = self.pb.getLinkState(self.robot, self.joints["M5"],
                                                             computeForwardKinematics=True)
         tip, _ = self.pb.multiplyTransforms(wrist, rotation, (0, 0, finger), (0, 0, 0, 1))
+        return tip
+
+    def grasp_retraction_pose(self, clearance_height, tip):
         if tip[2] >= clearance_height:
             return None
         motors = self.arm.config["motors"]
@@ -461,7 +511,7 @@ class Simulator:
             return reachable[0], reachable[-1]
         return None
 
-    def angled_grasp_path(self, xy, heights, object_yaw, width, length, capacity):
+    def angled_grasp_path(self, xy, heights, object_yaw, width, length, capacity, *, reference=None):
         # At a tilted wrist, keep the jaws moving horizontally across the target.
         closing_axis = math.atan2(xy[1], xy[0]) + math.pi / 2
         angle = closing_axis - object_yaw
@@ -470,34 +520,63 @@ class Simulator:
             return None
         for pitch in (175, 185, 170, 190, 165, 195, 160, 200, 155, 205, 150, 210):
             try:
-                return [self.vertical_grasp_pose(xy, z, (closing_axis,), tool_pitch=pitch)
-                        for z in heights], span
+                return self.grasp_path(xy, heights, (closing_axis,), tool_pitch=pitch, reference=reference), span
             except MotionError:
                 continue
         return None
 
     def vertical_grasp_pose(self, xy, height, axes, *, tool_pitch=180):
+        return self.grasp_path(xy, (height,), axes, tool_pitch=tool_pitch)[0]
+
+    def grasp_path(self, xy, heights, axes, *, tool_pitch=180, reference=None):
+        motors = self.arm.config["motors"]
+        heading = math.degrees(math.atan2(-xy[1], -xy[0]))
+        roll_zero = 0 if self.legacy else WRIST_ROLL_ZERO_DEGREES
+        paths = []
+        for direction in (1, -1):
+            base_heading = heading + (180 if direction < 0 else 0)
+            for base in (base_heading, base_heading + 360, base_heading - 360):
+                if not motors["M1"]["min"] <= base <= motors["M1"]["max"]:
+                    continue
+                rolls = {(base - math.degrees(angle) - roll_zero + 90) % 180 - 90 for angle in axes}
+                rolls = sorted({roll + offset for roll in rolls for offset in (0, -180, 180)
+                                if motors["M5"]["min"] <= roll + offset <= motors["M5"]["max"]},
+                               key=abs)
+                for roll in rolls:
+                    for bend in (1, -1):
+                        try:
+                            path = [self.grasp_waypoint(xy, z, base, roll, direction, bend, tool_pitch)
+                                    for z in heights]
+                        except MotionError:
+                            continue
+                        if reference is None:
+                            return path
+                        paths.append(path)
+        if paths:
+            return min(paths, key=lambda path: sum(abs(angle - reference[name])
+                                                   for name, angle in path[0].items()))
+        raise MotionError("Straight-down approach exceeds the modeled joint limits")
+
+    def grasp_waypoint(self, xy, height, base, roll, direction, bend, tool_pitch):
         dims = self.arm.get_robot_dimensions()
         upper, fore, grip, shoulder = (dims[field] / 1000 for field in
                                        ("upper_arm_length", "forearm_length", "wrist_to_grip", "shoulder_height"))
         radial_offset = dims.get("shoulder_radial_offset", 0) / 1000
-        tilt = math.radians(tool_pitch)
-        radius = math.hypot(*xy) - radial_offset - grip * math.sin(tilt)
+        pitch = direction * tool_pitch
+        tilt = math.radians(pitch)
+        radius = direction * math.hypot(*xy) - radial_offset - grip * math.sin(tilt)
         z = height - grip * math.cos(tilt) - shoulder
         cosine = (radius**2 + z**2 - upper**2 - fore**2) / (2 * upper * fore)
         if abs(cosine) > 1:
             raise MotionError("Target is outside the straight-down grasp reach")
-        base = math.degrees(math.atan2(-xy[1], -xy[0]))
-        wrist_options = [(base - math.degrees(angle) + 90) % 180 - 90 for angle in axes]
-        wrist_roll = min(wrist_options, key=abs)
+        elbow = bend * math.acos(cosine)
+        lift = math.atan2(radius, z) - math.atan2(fore * math.sin(elbow), upper + fore * math.cos(elbow))
+        shoulder_deg, elbow_deg = map(math.degrees, (lift, elbow))
+        pose = dict(M1=base, M2=shoulder_deg, M3=elbow_deg,
+                    M4=pitch - shoulder_deg - elbow_deg, M5=roll)
         motors = self.arm.config["motors"]
-        for elbow in (math.acos(cosine), -math.acos(cosine)):
-            lift = math.atan2(radius, z) - math.atan2(fore * math.sin(elbow), upper + fore * math.cos(elbow))
-            shoulder_deg, elbow_deg = map(math.degrees, (lift, elbow))
-            pose = dict(M1=base, M2=shoulder_deg, M3=elbow_deg,
-                        M4=tool_pitch - shoulder_deg - elbow_deg, M5=wrist_roll)
-            if all(motors[name]["min"] <= angle <= motors[name]["max"] for name, angle in pose.items()):
-                return pose
+        if all(motors[name]["min"] <= angle <= motors[name]["max"] for name, angle in pose.items()):
+            return pose
         raise MotionError("Straight-down approach exceeds the modeled joint limits")
 
     def grasp_move(self, pose, target_body, speed, *, closing=False, retracting=False):
@@ -506,17 +585,18 @@ class Simulator:
         if retracting:
             self.pb.performCollisionDetection()
             for contact in self.pb.getContactPoints(bodyA=self.robot):
-                other, link = contact[2:4]
-                if link in jaws and other in (self.floor, self.backdrop, target_body):
-                    key = other, link
+                other, link, other_link = contact[2:5]
+                if link >= 0 and other in (self.robot, self.floor, self.backdrop, target_body):
+                    key = other, link, other_link
                     existing_contacts[key] = min(contact[8], existing_contacts.get(key, 0))
         for _ in range(math.ceil(600 * 100 / speed)):
             self.step(pose, speed, 1 / 60)
             touching = False
             for contact in self.pb.getContactPoints(bodyA=self.robot):
-                other, link = contact[2:4]
+                other, link, other_link = contact[2:5]
                 expected = other == target_body and link in jaws and (closing or self.grasp)
-                if (other, link) in existing_contacts and contact[8] >= existing_contacts[other, link] - .002:
+                key = other, link, other_link
+                if key in existing_contacts and contact[8] >= existing_contacts[key] - .002:
                     expected = True
                     touching |= contact[8] < -.001
                 if link >= 0 and contact[8] < -.001 and not expected:
@@ -709,9 +789,15 @@ class Simulator:
         start, orientation = self.pb.getBasePositionAndOrientation(body)
         velocity = self.pb.getBaseVelocity(body)
         x, y = (number(value, -1900, 1900) / 1000 for value in (x_mm, y_mm))
-        low, _ = self.pb.getAABB(body)
+        bounds = self.pb.getAABB(body)
+        low, _ = bounds
         rest_z = start[2] - low[2] + .001
-        count = max(1, math.ceil(math.dist(start[:2], (x, y)) / .004))
+        recovering = self.dragged_object == instance and (
+            low[2] < -.002 or not self.footprint_fits(bounds, self.side_mm / 2000,
+                                                      self.tags_mm, self.tag_size_mm / 2000)
+        )
+        # Off-terrain drags enter at the first valid landing position.
+        count = 1 if recovering else max(1, math.ceil(math.dist(start[:2], (x, y)) / .004))
         for step in range(1, count + 1):
             t = step / count
             self.pb.resetBasePositionAndOrientation(body, (start[0] + t * (x - start[0]),
@@ -784,9 +870,12 @@ class Simulator:
 
     def frame(self, width, height, view, projection, *, viewport=False, segmentation=False):
         lighting = dict(lightDirection=(-3, -4, 7), lightAmbientCoeff=.69, lightDiffuseCoeff=.54)
-        if viewport and not self.legacy:
-            lighting = dict(lightDirection=(-.24, -1, .42), lightAmbientCoeff=.31,
-                            lightDiffuseCoeff=.61, lightSpecularCoeff=1.35)
+        if viewport:
+            # An offset light follows the viewport so the visible steel stays lit while orbiting.
+            key_light = tuple(back + .45 * up - .30 * right
+                              for right, up, back in zip(view[:12:4], view[1:12:4], view[2:12:4]))
+            lighting = dict(lightDirection=key_light, lightAmbientCoeff=.78,
+                            lightDiffuseCoeff=.32, lightSpecularCoeff=.45)
         flags = (pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX if segmentation
                  else pb.ER_NO_SEGMENTATION_MASK)
         return self.pb.getCameraImage(width, height, view, projection, shadow=0,

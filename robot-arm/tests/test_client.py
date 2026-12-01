@@ -1,11 +1,12 @@
 import math
 import os
+import random
 import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -99,6 +100,12 @@ class SimulatorTests(unittest.TestCase):
         config, settings = load_config(), load_settings()
         scene = Simulator(config, settings)
         self.addCleanup(scene.close)
+        for wrist_pitch in (-45, 0, 45):
+            scene.pose(dict(settings.initial_targets(config), M4=wrist_pitch, M5=0, M6=100), initialize=True)
+            jaw_centers = [scene.pb.getLinkState(scene.robot, scene.joints[name],
+                                                computeForwardKinematics=True)[4]
+                           for name in ("M6", "M6_mirror")]
+            self.assertAlmostEqual(jaw_centers[0][2], jaw_centers[1][2], places=6)
         for name in ("M6", "M6_mirror"):
             jaw = scene.joints[name]
             collider, = scene.pb.getCollisionShapeData(scene.robot, jaw)
@@ -108,7 +115,7 @@ class SimulatorTests(unittest.TestCase):
             self.assertAlmostEqual(finger[5][2], collider[5][2] + scene.pb.getDynamicsInfo(scene.robot, jaw)[3][2])
         instance = scene.arm.add_object("cube_blue", (-166.745, 0))
         body = scene.objects[instance]["body"]
-        pose = dict(settings.initial_targets(config), M1=0, M2=81.5, M3=70, M4=28.5, M5=0, M6=100)
+        pose = dict(settings.initial_targets(config), M1=0, M2=81.5, M3=70, M4=28.5, M5=-90, M6=100)
         scene.arm._seed(pose)
         scene.pose(pose, initialize=True)
         self.assertIsNone(scene.grasp)
@@ -133,13 +140,19 @@ class SimulatorTests(unittest.TestCase):
         scene = Simulator(load_config(), load_settings())
         self.addCleanup(scene.close)
         arm = scene.arm
-        far = arm.add_object("cube_blue", (-241, -241))
+        far = arm.add_object("cube_blue", (-191, -191))
         before = scene.measured_simulation()
         with self.assertRaisesRegex(MotionError, "reach"):
-            arm.grip_object("cube_blue", -241, -241)
+            arm.grip_object("cube_blue", -191, -191)
         self.assertEqual(scene.measured_simulation(), before)
         arm.delete_object(far)
         instance = arm.add_object("cube_blue", (-185, 0))
+        body = scene.objects[instance]["body"]
+        position, _ = scene.pb.getBasePositionAndOrientation(body)
+        sideways = scene.pb.getQuaternionFromEuler((math.pi / 2, 0, 0))
+        scene.pb.resetBasePositionAndOrientation(body, position, sideways)
+        arm.select_object(instance)
+        self.assertTrue(scene.selected_object_in_grasp_range())
         with self.assertRaisesRegex(MotionError, "one matching object"):
             arm.grip_object("cube_red", -185, 0)
         result = arm.grip_object("cube_blue", -185, 0)
@@ -158,7 +171,7 @@ class SimulatorTests(unittest.TestCase):
         angle = math.radians(64.6)
         x, y = -200 * math.cos(angle), -200 * math.sin(angle)
         instance = scene.arm.add_object("cube_blue", (x, y))
-        pose = dict(settings.initial_targets(config), M1=64.6, M2=82.8, M3=70, M4=18.4, M5=.2, M6=100)
+        pose = dict(settings.initial_targets(config), M1=64.6, M2=82.8, M3=70, M4=18.4, M5=-89.8, M6=100)
         scene.arm._seed(pose)
         scene.pose(pose, initialize=True)
         result = scene.arm.grip_object("cube_blue", x, y)
@@ -176,6 +189,31 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(result["instance_id"], instance)
         self.assertAlmostEqual(result["lift_mm"], 60, delta=4)
 
+    def test_pickup_descends_from_current_side_without_turning_the_base(self):
+        from robotic_arm_simulator import Simulator
+
+        config, settings = load_config(), load_settings()
+        scene = Simulator(config, settings)
+        self.addCleanup(scene.close)
+        instance = scene.arm.add_object("cube_blue", (-175, 0))
+        # Begin just above the cube, with the base facing opposite the usual approach.
+        start = dict(scene.grasp_waypoint((-.175, 0), .025, 180, 0, -1, -1, 180), M6=100)
+        scene.arm._seed(start)
+        scene.pose(start, initialize=True)
+        motion = scene.iter_grip_profile(scene.arm.get_object_profile("cube_blue"), -175, 0)
+        try:
+            first = next(motion)
+            self.assertLess(first["M2"], start["M2"])
+            self.assertAlmostEqual(first["M1"], 180)
+            self.assertAlmostEqual(first["M5"], 0)
+            for pose in motion:
+                self.assertAlmostEqual(pose["M1"], 180)
+                self.assertAlmostEqual(pose["M5"], 0)
+        finally:
+            motion.close()
+        self.assertEqual(scene.grasp[0], instance)
+        self.assertGreater(scene.arm.get_objects()[instance]["z_mm"], 25)
+
     def test_grab_button_lifts_only_the_highlighted_object(self):
         from PySide6.QtWidgets import QApplication
         from robotic_arm_client import Window
@@ -192,6 +230,7 @@ class SimulatorTests(unittest.TestCase):
             self.assertFalse(control.icon().isNull())
             self.assertIn(name, control.toolTip())
         arm = window.sim.arm
+        window.sim.resize_terrain(500)
         target = arm.add_object("cube_blue", (-230, 0))
         other = arm.add_object("cube_blue", (150, 0))
         arm.select_object(target)
@@ -242,6 +281,99 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(window.message.text(), "Successful: Object released.")
         self.assertAlmostEqual(arm.get_objects()[target]["z_mm"], 9, delta=.2)
 
+    def test_pickup_game_clears_the_terrain_and_celebrates_completion(self):
+        from PySide6.QtWidgets import QApplication
+        from robotic_arm_client import Window
+
+        app = QApplication.instance() or QApplication([])
+        settings = replace(load_settings(), celebrations_enabled=False, auto_sync=False)
+        window = Window(load_config(), settings)
+        self.addCleanup(window.close)
+        window.timer.stop()
+        window.player_name = "Alex"
+        window.celebrate_grab = Mock()
+        views = set()
+        for axis in "ZYX":
+            window.viewport.action("Top")
+            window.viewport.rotate_axis(axis)
+            views.add(tuple(window.viewport.camera_matrices(window.sim, 640, 480)[0]))
+        self.assertEqual(len(views), 3)
+        x_rotation = window.axis_rotation_buttons["X"]
+        with patch.object(window.viewport, "rotate_axis") as rotate:
+            x_rotation.click()
+            self.assertTrue(x_rotation.isChecked())
+            window.tick()
+            window.tick()
+            self.assertEqual([call.args[0] for call in rotate.call_args_list], ["X", "X"])
+            x_rotation.click()
+            self.assertFalse(x_rotation.isChecked())
+            window.tick()
+            self.assertEqual(rotate.call_count, 2)
+        self.assertTrue(window.game_button.isEnabled())
+        with patch("robotic_arm_client.game_setup", return_value=None):
+            window.game_button.click()
+        self.assertFalse(window.game_objects)
+        rng = random.Random(8)
+        with (patch("robotic_arm_client.game_setup", return_value=("Alex", 2)) as setup,
+              patch("robotic_arm_client.QtCore.QSettings"),
+              patch("robotic_arm_client.random.shuffle", side_effect=rng.shuffle),
+              patch("robotic_arm_client.random.choice", side_effect=rng.choice)):
+            window.game_button.click()
+        setup.assert_called_once()
+        self.assertEqual(setup.call_args.args[2], 5)
+        self.assertEqual(window.sim.side_mm, 400)
+        self.assertEqual(len(window.game_objects), 2)
+        self.assertFalse(window.terrain_menu.isEnabled())
+        window.grab_button.click()
+        self.assertIn("Tap an object or move the gripper closer", window.message.text())
+        for index, instance in enumerate(tuple(window.sim.objects)):
+            if index == 0:
+                scene = window.sim
+                item = scene.objects[instance]
+                position, orientation = scene.pb.getBasePositionAndOrientation(item["body"])
+                descent, _, _, _ = scene.plan_catalog_grasp(
+                    tuple(value * 1000 for value in item["size"]), position, orientation, shape=item["name"])
+                radius = math.hypot(*position[:2])
+                nearby = tuple(value * (radius - .024) / radius for value in position[:2])
+                _, high = scene.pb.getAABB(item["body"])
+                above = scene.grasp_waypoint(nearby, high[2] + .075, descent[0]["M1"], descent[0]["M5"],
+                                             1, 1, 180)
+                pose = dict(above, M6=100)
+                scene.arm._seed(pose)
+                scene.pose(pose, initialize=True)
+                self.assertIsNone(scene.selected_object)
+                self.assertEqual(window.grab_target(), instance)
+                window.selection_changed()
+                self.assertTrue(window.grab_button.isEnabled())
+            else:
+                window.sim.arm.select_object(instance)
+                window.selection_released()
+            window.grab_button.click()
+            for _ in range(400):
+                if window.grab_motion is None:
+                    break
+                window.advance_grab(6)
+            self.assertNotIn(instance, window.sim.objects, window.message.text())
+        self.assertFalse(window.game_objects)
+        self.assertTrue(window.terrain_menu.isEnabled())
+        self.assertEqual(window.celebrate_grab.call_count, 2)
+        window.celebrate_grab.assert_called_with(game=True, game_complete=True)
+
+        instance = window.sim.add_profile(next(iter(window.object_profiles.values())))
+        window.game_objects.add(instance)
+        window.terrain_menu.setEnabled(False)
+        window.celebration_voice_timer.start(10_000)
+        with patch("robotic_arm_client.game_setup", return_value=None):
+            window.game_button.click()
+        self.assertFalse(window.game_objects)
+        self.assertNotIn(instance, window.sim.objects)
+        self.assertFalse(window.celebration_voice_timer.isActive())
+        self.assertTrue(window.terrain_menu.isEnabled())
+        window.mode(True)
+        self.assertFalse(window.game_button.isEnabled())
+        window.mode(False)
+        self.assertTrue(window.game_button.isEnabled())
+
     def test_offline_scene_controls(self):
         import json
         import numpy as np
@@ -265,7 +397,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertIn("Robot Status", panels)
         terrain = window.terrain_menu
         self.assertEqual([terrain.itemData(index) for index in range(terrain.count())], [200, 300, 400, 500])
-        self.assertEqual(terrain.currentData(), 500)
+        self.assertEqual(terrain.currentData(), 400)
         angles = window.sim.measured_simulation()
         for side in (200, 300, 400, 500):
             terrain.setCurrentIndex(terrain.findData(side))
@@ -352,6 +484,114 @@ class SimulatorTests(unittest.TestCase):
             event_points = [QEventPoint(index, state, QPointF(point), QPointF(viewport.mapToGlobal(point)))
                             for index, point in enumerate(points)]
             viewport.event(QTouchEvent(kind, device, Qt.KeyboardModifier.NoModifier, event_points))
+
+        shoulder_slider, shoulder_spin = window.inputs["M2"]
+        for kind, state, x in (
+            (QEvent.Type.TouchBegin, QEventPoint.State.Pressed, 0),
+            (QEvent.Type.TouchUpdate, QEventPoint.State.Updated, shoulder_slider.width() - 1),
+            (QEvent.Type.TouchEnd, QEventPoint.State.Released, shoulder_slider.width() - 1),
+        ):
+            point = QPoint(x, shoulder_slider.height() // 2)
+            touch_point = QEventPoint(0, state, QPointF(point), QPointF(shoulder_slider.mapToGlobal(point)))
+            shoulder_slider.event(QTouchEvent(kind, device, Qt.KeyboardModifier.NoModifier, [touch_point]))
+        self.assertEqual(shoulder_spin.value(), -90)
+        self.assertEqual(window.goal["M2"], 90)
+        window.set_motor("M2", startup["M2"])
+
+        origin = viewport.rect().center()
+        for endpoint in (90, -90):
+            window.set_motor("M2", 0)
+            with (patch.object(viewport, "visible_robot_joint", return_value=window.sim.joints["M2"]),
+                  patch.object(viewport, "joint_drag_direction", return_value=None)):
+                send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, origin)
+            end = origin + QPoint(-endpoint * 11 // 10, 0)
+            send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
+            send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
+            self.assertEqual(shoulder_spin.value(), endpoint)
+            self.assertEqual(window.goal["M2"], -endpoint)
+        window.set_motor("M2", startup["M2"])
+
+        elbow_spin = window.inputs["M3"][1]
+        for endpoint in (120, -120):
+            window.set_motor("M3", 0)
+            with (patch.object(viewport, "visible_robot_joint", return_value=window.sim.joints["M3"]),
+                  patch.object(viewport, "joint_drag_direction", return_value=None)):
+                send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, origin)
+            end = origin + QPoint(-endpoint, 0)
+            send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
+            send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
+            self.assertEqual(elbow_spin.value(), endpoint)
+            self.assertEqual(window.goal["M3"], -endpoint)
+        elbow_spin.setValue(120)
+        with (patch.object(viewport, "visible_robot_joint", return_value=window.sim.joints["M3"]),
+              patch.object(viewport, "joint_drag_direction", return_value=None)):
+            send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, origin)
+        send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, origin + QPoint(0, -100))
+        self.assertLess(elbow_spin.value(), 0)
+        end = origin + QPoint(0, -180)
+        send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
+        send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
+        self.assertEqual(elbow_spin.value(), -120)
+        elbow_spin.setValue(0)
+        viewport.action("Side")
+        view, projection = viewport.camera_matrices(window.sim, viewport.width(), viewport.height())
+        transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
+        clip = transform @ (*window.sim.joint_anchors()["M3"], 1)
+        elbow_point = QPoint(round((1 + clip[0] / clip[3]) * viewport.width() / 2),
+                             round((1 - clip[1] / clip[3]) * viewport.height() / 2) + 5)
+        send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, elbow_point)
+        self.assertEqual(viewport.dragged_joint, "M3")
+        end = elbow_point + QPoint(0, 40)
+        send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
+        send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
+        self.assertAlmostEqual(elbow_spin.value(), 54)
+        viewport.action("Front")
+        scene = window.sim
+        def projected_joint_motion(transform, name, next_name):
+            joint = scene.joints[name]
+            positions = []
+            for sample in (0, .08):
+                scene.pb.resetJointState(scene.robot, joint, sample)
+                tip = scene.pb.getLinkState(scene.robot, scene.joints[next_name], computeForwardKinematics=True)[4]
+                clip = transform @ (*tip, 1)
+                positions.append(clip[:2] / clip[3] * (viewport.width() / 2, -viewport.height() / 2))
+            scene.pb.resetJointState(scene.robot, joint, 0)
+            return positions[0], positions[1] - positions[0]
+
+        for yaw, expected_sign in ((0, 1), (180, -1)):
+            viewport.yaw = yaw
+            elbow_spin.setValue(0)
+            window.update_joint_angle_directions()
+            elbow_spin.setValue(15)
+            self.assertEqual(window.goal["M3"], expected_sign * 15)
+            view, projection = viewport.camera_matrices(scene, viewport.width(), viewport.height())
+            transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
+            wrist, delta = projected_joint_motion(transform, "M3", "M4")
+            pivot = transform @ (*scene.joint_anchors()["M3"], 1)
+            pivot = pivot[:2] / pivot[3] * (viewport.width() / 2, -viewport.height() / 2)
+            forearm = wrist - pivot
+            screen_turn = forearm[0] * delta[1] - forearm[1] * delta[0]
+            self.assertLess(expected_sign * screen_turn, 0)
+            elbow, shoulder_delta = projected_joint_motion(transform, "M2", "M3")
+            shoulder_pivot = transform @ (*scene.joint_anchors()["M2"], 1)
+            shoulder_pivot = shoulder_pivot[:2] / shoulder_pivot[3] * (viewport.width() / 2, -viewport.height() / 2)
+            upper_arm = elbow - shoulder_pivot
+            shoulder_turn = upper_arm[0] * shoulder_delta[1] - upper_arm[1] * shoulder_delta[0]
+            shoulder_spin.setValue(15)
+            self.assertLess(window.goal["M2"] * shoulder_turn, 0)
+            for name, motion in (("M2", shoulder_delta), ("M3", delta)):
+                swipe = np.rint(40 * motion / np.linalg.norm(motion)).astype(int)
+                for direction in (-1, 1):
+                    window.set_motor(name, 0)
+                    with patch.object(viewport, "visible_robot_joint", return_value=scene.joints[name]):
+                        send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, origin)
+                    end = origin + QPoint(*(direction * swipe).tolist())
+                    send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
+                    send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
+                    self.assertGreater(direction * window.goal[name], 35, (yaw, name))
+        window.set_motor("M2", startup["M2"])
+        window.set_motor("M3", startup["M3"])
+        viewport.action("Top")
 
         def projected_edge():
             view, _ = window.sim.camera_matrices(viewport.width(), viewport.height(), viewport.target,
@@ -562,19 +802,44 @@ class SimulatorTests(unittest.TestCase):
         item = next(iter(window.sim.arm.get_objects().values()))
         self.assertAlmostEqual(item["z_mm"], 18, delta=.2)
         window.reset_demo()
+        scene = window.sim
+        fallen = scene.arm.add_object("cube_blue", (130, 70))
+        fallen_body = scene.objects[fallen]["body"]
+        scene.pb.resetBasePositionAndOrientation(fallen_body, (scene.side_mm / 2000 + .09, .07, -.15),
+                                                 (0, 0, 0, 1))
+        scene.step(window.goal, window.motion_speed, 1 / 60)
+        caught, _ = scene.pb.getBasePositionAndOrientation(fallen_body)
+        self.assertGreater(caught[0], scene.side_mm / 2000)
+        self.assertGreater(caught[2], -.03)
+        viewport.action("Top")
+        view, projection = viewport.camera_matrices(scene, viewport.width(), viewport.height())
+        transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
+        points = []
+        for position in (caught, (.13, .07, caught[2])):
+            clip = transform @ (*position, 1)
+            points.append(QPoint(round((1 + clip[0] / clip[3]) * viewport.width() / 2),
+                                 round((1 - clip[1] / clip[3]) * viewport.height() / 2)))
+        send_touch(QEvent.Type.TouchBegin, QEventPoint.State.Pressed, points[0])
+        self.assertEqual(scene.dragged_object, fallen)
+        send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, points[1])
+        send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, points[1])
+        returned, _ = scene.pb.getBasePositionAndOrientation(fallen_body)
+        np.testing.assert_allclose(returned, (.13, .07, .010), atol=.005)
+        self.assertIsNone(scene.dragged_object)
+        window.reset_demo()
         shoulder = window.sim.measured_simulation()["M2"]
         window.inputs["M2"][0].setValue(350)
-        self.assertEqual(window.goal["M2"], 35)
+        self.assertEqual(window.goal["M2"], -35)
         window.sim.step(window.goal, window.motion_speed, .45)
-        self.assertGreater(window.sim.measured_simulation()["M2"], shoulder + 2)
+        self.assertLess(window.sim.measured_simulation()["M2"], shoulder - 2)
         shoulder_control = window.inputs["M2"][1]
         self.assertEqual((shoulder_control.minimum(), shoulder_control.maximum()), (-90, 90))
         for endpoint in (90, -90):
             shoulder_control.setValue(endpoint)
             for _ in range(300):
                 window.sim.step(window.goal, 100, 1 / 60)
-            self.assertAlmostEqual(window.sim.measured_simulation()["M2"], endpoint, places=1)
-        shoulder_control.setValue(35)
+            self.assertAlmostEqual(window.sim.measured_simulation()["M2"], -endpoint, places=1)
+        shoulder_control.setValue(-35)
         for _ in range(240):
             window.sim.step(window.goal, 100, 1 / 60)
         elbow = window.inputs["M3"][1]
@@ -583,10 +848,10 @@ class SimulatorTests(unittest.TestCase):
             elbow.setValue(endpoint)
             for _ in range(330):
                 window.sim.step(window.goal, 100, 1 / 60)
-            self.assertAlmostEqual(window.sim.measured_simulation()["M3"], endpoint, places=1)
-        window.inputs["M3"][1].setValue(70)
+            self.assertAlmostEqual(window.sim.measured_simulation()["M3"], -endpoint, places=1)
+        window.inputs["M3"][1].setValue(-70)
         self.assertEqual(window.inputs["M2"][1].maximum(), 90)
-        window.inputs["M2"][1].setValue(81.5)
+        window.inputs["M2"][1].setValue(-81.5)
         window.inputs["M4"][1].setValue(28.5)
         for _ in range(300):
             window.sim.step(window.goal, 100, 1 / 60)

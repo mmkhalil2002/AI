@@ -1,5 +1,7 @@
 # Raspberry Pi 5 server on Ubuntu 24.04
 
+For the end-user setup and uninstall scripts, see the [installation guide](install/README.md#ubuntu-robot-server).
+
 See [Object tracking](README_OBJECT_TRACKING.md) for USB calibration and WebSocket observations. The included profiles support camera commissioning in mock mode. Physical output remains blocked while verified model geometry is pending.
 
 ```bash

@@ -1,28 +1,28 @@
 <?xml version='1.0' encoding='utf-8'?>
 <robot name="approximate_assembly_arm">
   <material name="grip_pad">
-    <color rgba=".18 .20 .22 1" />
+    <color rgba=".70 .73 .77 1" />
   </material>
   <material name="silver">
-    <color rgba=".72 .74 .77 1" />
+    <color rgba=".94 .96 .98 1" />
   </material>
   <material name="housing">
-    <color rgba=".054 .063 .077 1" />
+    <color rgba=".75 .78 .82 1" />
   </material>
   <material name="plate">
-    <color rgba=".115 .135 .16 1" />
+    <color rgba=".90 .92 .95 1" />
   </material>
   <material name="black">
-    <color rgba=".11 .12 .14 1" />
+    <color rgba=".72 .75 .80 1" />
   </material>
   <material name="steel">
-    <color rgba=".48 .51 .56 1" />
+    <color rgba=".80 .83 .87 1" />
   </material>
   <material name="gold">
-    <color rgba=".78 .48 .10 1" />
+    <color rgba=".85 .84 .80 1" />
   </material>
   <material name="white">
-    <color rgba=".92 .92 .88 1" />
+    <color rgba=".95 .96 .98 1" />
   </material>
   <material name="red">
     <color rgba=".80 .06 .04 1" />

@@ -103,6 +103,9 @@ def workspace(profile, step=100, margin=50, tag_size=50, tag_margin=10, *, simul
     return side, ((-edge, -edge), (edge, -edge), (edge, edge), (-edge, edge))
 
 
+WRIST_ROLL_ZERO_DEGREES = 90
+
+
 def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None, joint_minima=None):
     """Write the simulator URDF for a model and return its modeled jaw travel in meters.
 
@@ -111,7 +114,7 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None,
     """
     robot = XML.parse(template)
     finish = XML.Element("material", name="polished_stainless")
-    XML.SubElement(finish, "color", rgba=".74 .77 .80 1")
+    XML.SubElement(finish, "color", rgba=".93 .95 .98 1")
     robot.getroot().insert(0, finish)
     dims = profile["dimensions_mm"]
     width, depth, shoulder, upper, forearm, grip = (dims[key] / 1000 for key in REQUIRED)
@@ -168,9 +171,6 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None,
                     shape.set(attribute, str(float(shape.get(attribute)) * scale))
                 if name == "turret":
                     shape.set("radius", str(min(float(shape.get("radius")), .29 * min(width, depth))))
-            material = child.find("material")
-            if material.get("name") in ("plate", "white", "housing", "black", "steel", "grip_pad", "gold"):
-                material.set("name", "polished_stainless")
         if name == "base":
             plate = .16 * z
             for height in (plate / 2, z - plate / 2):
@@ -178,12 +178,12 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None,
             for sx in (-1, 1):
                 for sy in (-1, 1):
                     corner = (sx * .38 * x, sy * .38 * y)
-                    add_visual(link, (*corner, z / 2), "polished_stainless", "cylinder",
+                    add_visual(link, (*corner, z / 2), "steel", "cylinder",
                                radius=.08 * min(x, y), length=z - 2 * plate)
                     add_visual(link, (*corner, z), "silver", "cylinder",
                                radius=.04 * min(x, y), length=.001)
         elif name == "gripper":
-            add_visual(link, (0, 0, .004), "polished_stainless", "box",
+            add_visual(link, (0, 0, .004), "housing", "box",
                        size=(gap + 2 * thickness, .014, .006))
         elif name in ("left_jaw", "right_jaw"):
             # The visible fingers and the contact boxes share the same dimensions and origin.
@@ -193,7 +193,7 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None,
             for tooth in range(10):
                 angle = tooth * math.tau / 10
                 xyz = (center_x + .012 * math.cos(angle), -.014, .015 - .012 * math.sin(angle))
-                add_visual(link, (v * scale for v in xyz), "polished_stainless", "box",
+                add_visual(link, (v * scale for v in xyz), "steel", "box",
                            rpy=(0, angle, 0), size=tuple(v * scale for v in (.005, .007, .004)))
         mass = .3 if name == "base" else .035
         inertial = XML.SubElement(link, "inertial")
@@ -218,6 +218,9 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None,
         if name == "M1":
             # With the elbow bent, zero faces +X and a half-turn faces -X.
             origin.set("rpy", f"0 0 {math.pi}")
+        elif name == "M5":
+            # At zero roll the jaws open parallel to the tabletop as the arm pitches.
+            origin.set("rpy", f"0 0 {math.radians(WRIST_ROLL_ZERO_DEGREES)}")
         if joint_maxima and name in joint_maxima:
             joint.find("limit").set("upper", str(math.radians(joint_maxima[name])))
         if joint_minima and name in joint_minima:

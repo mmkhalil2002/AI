@@ -37,7 +37,7 @@ class GeometryTests(unittest.TestCase):
         profile = load_profile(settings.models_dir, "amazon_B01LVVEP8K")
         self.assertEqual(workspace(profile), (600, ((-265, -265), (265, -265), (265, 265), (-265, 265))))
         self.assertEqual(workspace(profile, simulator=True),
-                         (500, ((-200, -200), (200, -200), (200, 200), (-200, 200))))
+                         (400, ((-150, -150), (150, -150), (150, 150), (-150, 150))))
         alternate = load_profile(settings.models_dir, "assembly_demo")
         self.assertGreater(workspace(alternate)[0], 600)
         self.assertNotEqual(geometry_digest(profile), geometry_digest(alternate))
@@ -119,8 +119,8 @@ class RenderedCameraTests(unittest.TestCase):
         settings = load_settings()
         scene = Simulator(load_config(), settings)
         self.addCleanup(scene.close)
-        self.assertEqual(scene.side_mm, 500)
-        corner = scene.arm.add_object("cube_blue", (-241, -241))
+        self.assertEqual(scene.side_mm, 400)
+        corner = scene.arm.add_object("cube_blue", (-191, -191))
         scene.arm.delete_object(corner)
         for position in ((-110, 47), (-60, 47)):
             scene.arm.add_object("cube_blue", position)

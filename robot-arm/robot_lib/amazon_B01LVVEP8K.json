@@ -6,7 +6,7 @@
   "source_url": "https://www.amazon.com/dp/B01LVVEP8K",
   "image": "amazon_B01LVVEP8K.png",
   "verification": "provisional",
-  "simulator_terrain_side_mm": 500,
+  "simulator_terrain_side_mm": 400,
   "provenance": "User-supplied measurements. Joint centers and fully open inner jaw spacing require confirmation.",
   "measurement_evidence": {
     "source": "user supplied",

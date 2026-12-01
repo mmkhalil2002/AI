@@ -30,7 +30,7 @@ class Settings:
     closure: float
     address: int
     hardware_verified: bool
-    models_dir: Path = ROOT / "robots_db"
+    models_dir: Path = ROOT / "robot_lib"
     model_id: str = "amazon_B01LVVEP8K"
     terrain_step: float = 100
     terrain_margin: float = 50
@@ -146,7 +146,7 @@ def load_settings(path=None) -> Settings:
                     tuple(bounded(f"{name}_DEFAULT_DEGREES", -360, 360) for name in MOTORS[:5]),
                     bounded("M6_DEFAULT_CLOSURE_PERCENT", 0, 100), address,
                     choice("HARDWARE_CALIBRATION_VERIFIED", ("true", "false")) == "true",
-                    (ROOT / values.get("ROBOT_MODELS_DIR", "robots_db")).resolve(),
+                    (ROOT / values.get("ROBOT_MODELS_DIR", "robot_lib")).resolve(),
                     values.get("ROBOT_MODEL_ID", "amazon_B01LVVEP8K"),
                     optional("TERRAIN_STEP_MM", 100, 1, 10000),
                     optional("TERRAIN_EDGE_MARGIN_MM", 50, 0, 10000),
