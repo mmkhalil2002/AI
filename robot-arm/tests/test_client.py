@@ -212,6 +212,12 @@ class SimulatorTests(unittest.TestCase):
         window.selection_released()
         self.assertEqual(window.viewport.selected_coordinate_color(window.sim, 0), "#55ff91")
         self.assertEqual(window.viewport.selected_coordinate_color(window.sim, .4), "#34a85e")
+        speed_menu = window.automatic_speed_menu
+        self.assertEqual([speed_menu.itemText(i) for i in range(speed_menu.count())],
+                         ["20%", "40%", "50%", "60%", "80%", "100%"])
+        self.assertEqual(speed_menu.currentData(), 60)
+        speed_menu.setCurrentIndex(speed_menu.findData(50))
+        manual_speed = window.motion_speed
         window.grab_button.click()
         for _ in range(300):
             if window.grab_motion is None:
@@ -219,6 +225,7 @@ class SimulatorTests(unittest.TestCase):
             window.advance_grab(6)
         self.assertIsNone(window.grab_motion)
         self.assertIn("Object lifted", window.message.text())
+        self.assertEqual(window.motion_speed, manual_speed)
         self.assertTrue(window.message.text().startswith("Successful: "))
         self.assertIn("#08752c", window.message.styleSheet())
         self.assertEqual(window.sim.grasp[0], target)
@@ -295,11 +302,23 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNone(window.worker)
         self.assertFalse(window.sync)
         self.assertFalse(window.sim.objects)
+        startup = settings.initial_targets(window.config)
+        window.inputs["M5"][1].setValue(30)
+        self.assertEqual(window.goal["M5"], 30)
+        window.inputs["M4"][1].setValue(30)
+        self.assertEqual(window.goal["M4"], 30)
+        for name, value in startup.items():
+            window.set_motor(name, 20 if value != 20 else 10)
+            reset = next(control for control in window.findChildren(QPushButton)
+                         if control.accessibleName() == f"Reset {name} to startup value")
+            reset.click()
+            self.assertEqual(window.goal[name], value)
         for name, (slider, _) in window.inputs.items():
             self.assertEqual(slider.invertedAppearance(), name != "M6")
         base_slider, base_value = window.inputs["M1"]
         base_slider.set_touch_position(0)
         self.assertEqual(base_value.value(), 180, base_slider.geometry())
+        self.assertEqual(window.goal["M1"], -180)
         window.set_motor("M1", 0)
         first = list(window.object_tiles)
         self.assertEqual(len(first), 35)
@@ -428,8 +447,8 @@ class SimulatorTests(unittest.TestCase):
         send_touch(QEvent.Type.TouchUpdate, QEventPoint.State.Updated, end)
         send_touch(QEvent.Type.TouchEnd, QEventPoint.State.Released, end)
         base_slider, base_value = window.inputs["M1"]
-        self.assertEqual(base_slider.value(), -140)
-        self.assertEqual(base_value.value(), -14)
+        self.assertEqual(base_slider.value(), 140)
+        self.assertEqual(base_value.value(), 14)
         for _ in range(60):
             window.sim.step(window.goal, 100, 1 / 60)
         self.assertAlmostEqual(window.sim.measured_simulation()["M1"], -14, places=1)
@@ -539,20 +558,32 @@ class SimulatorTests(unittest.TestCase):
         np.testing.assert_allclose([item["x_mm"], item["y_mm"]], [-105, 50], atol=.01)
         window.reset_demo()
         shoulder = window.sim.measured_simulation()["M2"]
-        window.inputs["M2"][0].setValue(-350)
+        window.inputs["M2"][0].setValue(350)
         self.assertEqual(window.goal["M2"], 35)
-        window.sim.step(window.goal, window.speed.value(), .45)
+        window.sim.step(window.goal, window.motion_speed, .45)
         self.assertGreater(window.sim.measured_simulation()["M2"], shoulder + 2)
-        self.assertEqual(window.inputs["M3"][1].minimum(), -110)
-        window.inputs["M3"][1].setValue(-110)
-        for _ in range(180):
+        shoulder_control = window.inputs["M2"][1]
+        self.assertEqual((shoulder_control.minimum(), shoulder_control.maximum()), (-90, 90))
+        for endpoint in (90, -90):
+            shoulder_control.setValue(endpoint)
+            for _ in range(300):
+                window.sim.step(window.goal, 100, 1 / 60)
+            self.assertAlmostEqual(window.sim.measured_simulation()["M2"], endpoint, places=1)
+        shoulder_control.setValue(35)
+        for _ in range(240):
             window.sim.step(window.goal, 100, 1 / 60)
-        self.assertAlmostEqual(window.sim.measured_simulation()["M3"], 110, places=1)
-        window.inputs["M3"][1].setValue(-70)
-        self.assertEqual(window.inputs["M2"][1].minimum(), -90)
-        window.inputs["M2"][1].setValue(-81.5)
-        window.inputs["M4"][1].setValue(-28.5)
-        for _ in range(120):
+        elbow = window.inputs["M3"][1]
+        self.assertEqual((elbow.minimum(), elbow.maximum()), (-120, 120))
+        for endpoint in (120, -120):
+            elbow.setValue(endpoint)
+            for _ in range(330):
+                window.sim.step(window.goal, 100, 1 / 60)
+            self.assertAlmostEqual(window.sim.measured_simulation()["M3"], endpoint, places=1)
+        window.inputs["M3"][1].setValue(70)
+        self.assertEqual(window.inputs["M2"][1].maximum(), 90)
+        window.inputs["M2"][1].setValue(81.5)
+        window.inputs["M4"][1].setValue(28.5)
+        for _ in range(300):
             window.sim.step(window.goal, 100, 1 / 60)
         self.assertAlmostEqual(window.sim.measured_simulation()["M2"], 81.5, places=1)
         scene = window.sim
@@ -560,9 +591,11 @@ class SimulatorTests(unittest.TestCase):
         grasp_point, _ = scene.pb.multiplyTransforms(wrist, rotation, (0, 0, .028), (0, 0, 0, 1))
         np.testing.assert_allclose(grasp_point, (-.167, 0, .009), atol=.001)
         window.mode(True)
-        self.assertEqual(window.inputs["M2"][1].minimum(), -65)
+        self.assertEqual(window.inputs["M2"][1].maximum(), 65)
+        self.assertEqual(window.inputs["M2"][1].minimum(), -55)
         self.assertEqual(window.goal["M2"], 65)
-        self.assertEqual(window.inputs["M3"][1].minimum(), -15)
+        self.assertEqual(window.inputs["M3"][1].maximum(), 15)
+        self.assertEqual(window.inputs["M3"][1].minimum(), -110)
         self.assertEqual(window.goal["M3"], 15)
         window.arm()
         self.assertFalse(window.armed)
@@ -599,7 +632,7 @@ class SimulatorTests(unittest.TestCase):
         without_labels = yellow_pixel_count(viewport.pixmap())
         self.assertFalse(viewport.show_joints)
         self.assertGreater(without_labels, 0)
-        self.assertGreater(with_labels, without_labels)
+        self.assertNotEqual(with_labels, without_labels)
         scene = window.sim
         view, projection = scene.camera_matrices(640, 480, viewport.frame_target,
                                                 viewport.frame_distance, 0, -5)

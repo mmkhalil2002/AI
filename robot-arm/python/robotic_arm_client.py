@@ -6,13 +6,25 @@ import json
 import math
 import os
 import queue
+import random
 import threading
 import time
 from dataclasses import replace
 from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+
+try:
+    import winsound
+except ImportError:
+    winsound = None
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets as Qt
+try:
+    from PySide6.QtTextToSpeech import QTextToSpeech, QVoice
+except ImportError:
+    QTextToSpeech = None
 from websockets.asyncio.client import connect
 
 from robotic_arm import MotionError, StartupError
@@ -98,11 +110,11 @@ class Network(QtCore.QThread):
 
 BUTTON_HELP = {
     "Simulator": "Switch to offline simulation and disarm any connected robot.",
-    "Real Robot": "Select synchronized mode. Connecting and arming are separate steps.",
+    "Real Robot": "Run the simulator alongside a connected robot. Connect, arm, then press F5 to start motion.",
     "Settings": "View model and calibration details.",
     "Record": "Start recording motor targets and speed.",
     "Save Recording": "Stop recording and choose where to save the motion file.",
-    "Replay": "Load a saved motion recording. Press Run to play it.",
+    "Replay": "Load a saved motion recording. Press F5 to play it.",
     "Help": "Show camera, scene objects, and robot connection instructions.",
     "Exit": "Close the robotic arm client.",
     "Orbit": "Drag the viewport to rotate the camera around the arm.",
@@ -119,11 +131,6 @@ BUTTON_HELP = {
     "Home": "Move the arm toward its configured home position.",
     "Calibrate": "Show the active calibration and instructions for commissioning the hardware.",
     "Limits": "Show the allowed range for each motor.",
-    "Speed": "Focus the speed slider so you can adjust the movement speed.",
-    "Stop": "Stop the current movement and disarm the connected robot.",
-    "Emergency Stop": "Latch an emergency stop. Reset Fault is required before motion can resume.",
-    "Run": "Resume simulation, play a loaded recording, or send targets if the robot is armed.",
-    "Pause": "Pause simulation and playback, and disarm the connected robot.",
 }
 
 VIEWPORT_SYMBOLS = {
@@ -138,6 +145,17 @@ VIEWPORT_SYMBOLS = {
     "Joints": "⚬",
 }
 
+HEADER_ICONS = {
+    "Simulator": None,
+    "Real Robot": None,
+    "Settings": "SP_FileDialogDetailedView",
+    "Record": None,
+    "Save Recording": "SP_DialogSaveButton",
+    "Replay": "SP_DialogOpenButton",
+    "Help": "SP_DialogHelpButton",
+    "Exit": None,
+}
+
 
 def describe_button(widget, label, description=None):
     widget.setText(VIEWPORT_SYMBOLS.get(label, label))
@@ -145,6 +163,67 @@ def describe_button(widget, label, description=None):
     if label in VIEWPORT_SYMBOLS:
         widget.setAccessibleName(label)
         widget.setProperty("viewportTool", True)
+        tooltip = f"{label}. {tooltip}"
+    if label in HEADER_ICONS:
+        widget.setText("")
+        widget.setAccessibleName(label)
+        widget.setIconSize(QtCore.QSize(22, 22))
+        icon_name = HEADER_ICONS[label]
+        if icon_name is None:
+            image = QtGui.QPixmap(22, 22)
+            image.fill(QtCore.Qt.GlobalColor.transparent)
+            painter = QtGui.QPainter(image)
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            if label == "Simulator":
+                painter.setPen(QtGui.QPen(QtGui.QColor("white"), 2,
+                                          QtCore.Qt.PenStyle.SolidLine,
+                                          QtCore.Qt.PenCapStyle.RoundCap,
+                                          QtCore.Qt.PenJoinStyle.RoundJoin))
+                painter.drawPolyline(QtGui.QPolygon([
+                    QtCore.QPoint(x, y) for x, y in ((4, 3), (6, 6), (9, 4),
+                                                     (10, 7), (8, 9), (5, 9), (3, 6), (4, 3))
+                ]))
+                painter.drawLine(8, 9, 18, 19)
+                painter.drawLine(10, 12, 18, 4)
+                pen = painter.pen()
+                pen.setWidth(4)
+                painter.setPen(pen)
+                painter.drawLine(4, 18, 9, 13)
+            elif label == "Real Robot":
+                ink = QtGui.QColor("white")
+                painter.setPen(QtGui.QPen(ink, 2, QtCore.Qt.PenStyle.SolidLine,
+                                          QtCore.Qt.PenCapStyle.RoundCap))
+                for x1, y1, x2, y2 in ((3, 19, 13, 19), (8, 19, 8, 15), (8, 15, 4, 7),
+                                       (4, 7, 15, 4), (15, 4, 17, 10), (17, 10, 14, 13),
+                                       (17, 10, 20, 12)):
+                    painter.drawLine(x1, y1, x2, y2)
+                painter.setBrush(ink)
+                painter.drawEllipse(QtCore.QPoint(4, 7), 1.5, 1.5)
+                painter.drawEllipse(QtCore.QPoint(8, 15), 1.5, 1.5)
+            elif label == "Exit":
+                outline = QtGui.QPen(QtGui.QColor("white"), 1.7)
+                outline.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+                outline.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(outline)
+                painter.drawPolyline(QtGui.QPolygon([
+                    QtCore.QPoint(12, 5), QtCore.QPoint(4, 5),
+                    QtCore.QPoint(4, 18), QtCore.QPoint(12, 18),
+                ]))
+                outline.setColor(QtGui.QColor("#76ecff"))
+                outline.setWidthF(2.2)
+                painter.setPen(outline)
+                painter.drawLine(8, 11, 19, 11)
+                painter.drawPolyline(QtGui.QPolygon([
+                    QtCore.QPoint(15, 7), QtCore.QPoint(19, 11), QtCore.QPoint(15, 15),
+                ]))
+            else:
+                painter.setPen(QtCore.Qt.PenStyle.NoPen)
+                painter.setBrush(QtGui.QColor("#dc2626"))
+                painter.drawEllipse(4, 4, 14, 14)
+            painter.end()
+            widget.setIcon(QtGui.QIcon(image))
+        else:
+            widget.setIcon(widget.style().standardIcon(getattr(Qt.QStyle.StandardPixmap, icon_name)))
         tooltip = f"{label}. {tooltip}"
     widget.setToolTip(tooltip)
 
@@ -436,26 +515,30 @@ class Viewport(Qt.QLabel):
                    ((-half, -half), (half, -half), (half, half), (-half, half))]
         center = QtCore.QPointF(size.width() / 2, size.height() / 2)
         text = f"{side_mm:g} mm"
-        width = painter.fontMetrics().horizontalAdvance(text) + 14
+        width = painter.fontMetrics().horizontalAdvance(text) + 8
         yellow = QtGui.QColor("#ffde39")
-        for first, second in zip(corners, corners[1:] + corners[:1]):
+        for edge, (first, second) in enumerate(zip(corners, corners[1:] + corners[:1])):
             clipped = self.visible_edge(first, second)
             if clipped is None:
                 continue
             start, end = (QtCore.QPointF((1 + p[0] / p[3]) * center.x(), (1 - p[1] / p[3]) * center.y())
                           for p in clipped)
             painter.setPen(QtGui.QPen(yellow, 2.5))
-            painter.drawLine(start, end)
-            if self.show_joints and QtCore.QLineF(start, end).length() > 14:
-                anchor = (start + end) / 2
-                inward = center - anchor
-                anchor += inward * (15 / max(15, math.hypot(inward.x(), inward.y())))
-                x = max(2, min(size.width() - width - 2, anchor.x() - width / 2))
-                y = max(2, min(size.height() - 22, anchor.y() - 10))
-                box = QtCore.QRectF(x, y, width, 20)
-                painter.setBrush(QtGui.QColor("#0a2038"))
-                painter.drawRoundedRect(box, 4, 4)
-                painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, text)
+            direction = end - start
+            length = math.hypot(direction.x(), direction.y())
+            if not self.show_joints or edge == 1 or length <= width + 6:
+                painter.drawLine(start, end)
+                continue
+            anchor = (start + end) / 2
+            gap = direction * (width / (2 * length))
+            painter.drawLine(start, anchor - gap)
+            painter.drawLine(anchor + gap, end)
+            angle = (math.degrees(math.atan2(direction.y(), direction.x())) + 90) % 180 - 90
+            painter.save()
+            painter.translate(anchor)
+            painter.rotate(angle)
+            painter.drawText(QtCore.QRectF(-width / 2, -10, width, 20), QtCore.Qt.AlignmentFlag.AlignCenter, text)
+            painter.restore()
 
     @staticmethod
     def visible_edge(first, second):
@@ -718,6 +801,87 @@ class Viewport(Qt.QLabel):
         self.drag = None
 
 
+class CelebrationBalloons(Qt.QWidget):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.flight = QtCore.QVariantAnimation(self)
+        self.flight.setStartValue(0.0)
+        self.flight.setEndValue(1.0)
+        self.flight.setDuration(4800)
+        self.flight.setLoopCount(-1)
+        self.flight.valueChanged.connect(lambda _: self.update())
+        self.hide()
+
+    def launch(self):
+        self.flight.stop()
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.flight.start()
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        progress = self.flight.currentValue() or 0.0
+        colors = ("#ed437d", "#8d54eb", "#168edf", "#f2aa18", "#16aa79")
+        for index in range(10):
+            age = progress - index * 0.046
+            if age < 0 and self.flight.currentLoop() == 0:
+                continue
+            age %= 1.0
+            x = self.width() * (index + 1) / 11 + 15 * math.sin(age * 10 + index)
+            y = self.height() + 15 - age * (self.height() + 110)
+            color = QtGui.QColor(colors[index % len(colors)])
+            painter.setPen(QtGui.QPen(color.darker(), 1.5))
+            painter.drawLine(QtCore.QPointF(x, y + 46), QtCore.QPointF(x - 6, y + 72))
+            painter.setBrush(color)
+            painter.drawEllipse(QtCore.QRectF(x - 17, y, 34, 46))
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.setBrush(QtGui.QColor(255, 255, 255, 155))
+            painter.drawEllipse(QtCore.QRectF(x - 10, y + 8, 7, 12))
+
+
+def welcome_name(parent, saved_name):
+    dialog = Qt.QDialog(parent, QtCore.Qt.WindowType.FramelessWindowHint)
+    dialog.setWindowTitle("Welcome")
+    dialog.setFixedSize(470, 350)
+    dialog.setMask(QtGui.QRegion(dialog.rect(), QtGui.QRegion.RegionType.Ellipse))
+    dialog.setStyleSheet("QDialog { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
+                         "stop:0 #b7f3ff, stop:0.55 #ece1ff, stop:1 #ffe4aa); }")
+    layout = Qt.QVBoxLayout(dialog)
+    layout.setContentsMargins(96, 34, 96, 39)
+    faces = Qt.QLabel()
+    faces.setAccessibleName("Two smiling cartoon children")
+    faces.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    artwork = QtGui.QPixmap(str(Path(__file__).with_name("welcome-faces.png")))
+    if artwork.isNull():
+        faces.setText("👦 👧")
+        faces.setStyleSheet("font-family: 'Segoe UI Emoji'; font-size: 38px;")
+    else:
+        faces.setPixmap(artwork.scaled(260, 140, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                       QtCore.Qt.TransformationMode.SmoothTransformation))
+    layout.addWidget(faces)
+    prompt = Qt.QLabel("What’s your name?")
+    prompt.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    prompt.setStyleSheet("font-size: 20px; font-weight: bold; color: #16345b;")
+    layout.addWidget(prompt)
+    name = Qt.QLineEdit(saved_name)
+    name.setAccessibleName("Your name")
+    name.setPlaceholderText("Enter your name")
+    name.setMaxLength(40)
+    name.selectAll()
+    layout.addWidget(name)
+    okay = Qt.QPushButton("OK")
+    okay.setDefault(True)
+    okay.setEnabled(bool(name.text().strip()))
+    name.textChanged.connect(lambda value: okay.setEnabled(bool(value.strip())))
+    okay.clicked.connect(dialog.accept)
+    layout.addWidget(okay, alignment=QtCore.Qt.AlignmentFlag.AlignHCenter)
+    name.setFocus()
+    return name.text().strip() if dialog.exec() == Qt.QDialog.DialogCode.Accepted else saved_name
+
+
 class Window(Qt.QMainWindow):
     def __init__(self, config, settings=None):
         super().__init__()
@@ -750,6 +914,30 @@ class Window(Qt.QMainWindow):
         self.play_index = 0
         self.last_tick = time.monotonic()
         self.setWindowTitle("Robotic Arm Control")
+        self.player_name = ""
+        self.last_celebration_template = None
+        self.speech = None
+        self.balloons = CelebrationBalloons(self)
+        self.celebration = Qt.QLabel(self)
+        self.celebration.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.celebration.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.celebration.setWordWrap(True)
+        self.celebration.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        glow = Qt.QGraphicsOpacityEffect(self.celebration)
+        self.celebration.setGraphicsEffect(glow)
+        self.celebration_animation = QtCore.QPropertyAnimation(glow, b"opacity", self)
+        self.celebration_animation.setDuration(900)
+        self.celebration_animation.setStartValue(0.3)
+        self.celebration_animation.setKeyValueAt(0.4, 1.0)
+        self.celebration_animation.setKeyValueAt(0.7, 0.75)
+        self.celebration_animation.setEndValue(1.0)
+        self.celebration.hide()
+        self.celebration_timer = QtCore.QTimer(self)
+        self.celebration_timer.setSingleShot(True)
+        self.celebration_timer.timeout.connect(self.hide_celebration)
+        self.celebration_voice_timer = QtCore.QTimer(self)
+        self.celebration_voice_timer.setSingleShot(True)
+        self.celebration_voice_timer.timeout.connect(self.speak_celebration)
         self.resize(1440, 850)
         root = Qt.QWidget()
         self.setCentralWidget(root)
@@ -936,7 +1124,8 @@ class Window(Qt.QMainWindow):
         if not self.grab_button.isEnabled():
             return
         try:
-            self.grab_motion = self.sim.arm.begin_grip_selected_object()
+            self.grab_motion = self.sim.arm.begin_grip_selected_object(
+                speed_percent=self.automatic_speed_menu.currentData())
         except (MotionError, ValueError) as exc:
             self.set_status(str(exc), "error")
             return
@@ -953,9 +1142,93 @@ class Window(Qt.QMainWindow):
             self.grab_motion = None
             self.selection_released()
             self.set_status(f"Object lifted {complete.value['lift_mm']:.0f} mm.", "success")
+            self.celebrate_grab()
         except (MotionError, ValueError) as exc:
             self.cancel_grab()
             self.set_status(str(exc), "error")
+
+    def celebrate_grab(self):
+        if not self.celebrations_toggle.isChecked() or not self.player_name:
+            return
+        try:
+            entries = json.loads(Path(__file__).with_name("celebration-messages.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            entries = []
+        if not isinstance(entries, list):
+            entries = []
+        templates = [entry for entry in entries if isinstance(entry, str) and "{name}" in entry]
+        choices = [template for template in templates if template != self.last_celebration_template]
+        template = random.choice(choices or templates or ["Congratulations, {name}! You did it!"])
+        self.last_celebration_template = template
+        message = template.replace("{name}", self.player_name)
+        color = random.choice(("#ffe38d", "#ffc9e5", "#aef1d9"))
+        banner = self.celebration
+        artwork = Path(__file__).with_name("welcome-faces.png")
+        faces = f'<img src="{escape(artwork.as_uri())}" width="192" height="96">' if artwork.is_file() else "😄 🌟 😄"
+        banner.setText(f'<div align="center">⭐ &nbsp; {faces} &nbsp; ⭐<br>{escape(message)}</div>')
+        banner.setAccessibleName(message)
+        banner.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {color}, "
+                             "stop:0.53 #fff8dd, stop:1 #e1c7ff); color: #442070; border: 5px solid #a457d5; "
+                             "border-radius: 30px; font-size: 27px; font-weight: bold; padding: 16px;")
+        width = min(520, self.width() - 32)
+        banner.setFixedWidth(width)
+        banner.resize(width, banner.heightForWidth(width))
+        banner.move((self.width() - width) // 2, 66)
+        self.balloons.launch()
+        banner.show()
+        banner.raise_()
+        self.celebration_animation.stop()
+        self.celebration_animation.start()
+        self.celebration_timer.start(15_000)
+        chime = Path(__file__).with_name("celebration-chime.wav")
+        if winsound is not None and chime.is_file():
+            try:
+                winsound.PlaySound(str(chime), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            except RuntimeError:
+                pass
+        if self.celebration_voice_timer.isActive():
+            self.celebration_voice_timer.stop()
+        if self.speech is not None:
+            self.speech.stop()
+        self.celebration_message = message
+        self.celebration_voice_timer.start(620)
+
+    def speak_celebration(self):
+        if self.speech is None and QTextToSpeech is not None:
+            engines = sorted(QTextToSpeech.availableEngines(), key=lambda name: name != "winrt")
+            ages = (QVoice.Age.Child, QVoice.Age.Teenager)
+            best_rank = (True, len(ages) + 1)
+
+            def voice_rank(voice):
+                age = voice.age()
+                return (voice.gender() != QVoice.Gender.Female,
+                        ages.index(age) if age in ages else len(ages))
+
+            for engine in engines:
+                if engine == "mock":
+                    continue
+                speech = QTextToSpeech(engine, self)
+                voices = speech.availableVoices()
+                if not voices:
+                    speech.deleteLater()
+                    continue
+                voice = min(voices, key=voice_rank)
+                rank = voice_rank(voice)
+                if rank >= best_rank:
+                    speech.deleteLater()
+                    continue
+                if self.speech is not None:
+                    self.speech.deleteLater()
+                self.speech = speech
+                best_rank = rank
+                speech.setVoice(voice)
+                speech.setPitch(0.22 if voice.age() in ages else 0.44)
+                speech.setRate(-0.20)
+                speech.setVolume(1.0)
+                if rank == (False, 0):
+                    break
+        if self.speech is not None:
+            self.speech.say(self.celebration_message)
 
     def cancel_grab(self):
         if self.grab_motion is not None:
@@ -1260,18 +1533,55 @@ class Window(Qt.QMainWindow):
         terrain_label.setBuddy(self.terrain_menu)
         floor_options.addWidget(terrain_label, 0, 2)
         floor_options.addWidget(self.terrain_menu, 1, 2)
+        speed_label = Qt.QLabel("Auto speed")
+        self.automatic_speed_menu = Qt.QComboBox()
+        self.automatic_speed_menu.setAccessibleName("Automatic speed")
+        self.automatic_speed_menu.setToolTip("Speed for automatic Grab. A change applies to the next pickup.")
+        speed_label.setBuddy(self.automatic_speed_menu)
+        for speed in (20, 40, 50, 60, 80, 100):
+            self.automatic_speed_menu.addItem(f"{speed}%", speed)
+        self.automatic_speed_menu.setCurrentIndex(self.automatic_speed_menu.findData(60))
+        floor_options.addWidget(speed_label, 0, 3)
+        floor_options.addWidget(self.automatic_speed_menu, 1, 3)
         self.refresh_terrain_sizes()
         self.terrain_menu.currentIndexChanged.connect(self.change_terrain_size)
         layout.addLayout(floor_options)
         checkerboard = Qt.QCheckBox("Checkerboard floor")
         checkerboard.toggled.connect(self.set_floor_checkerboard)
-        layout.addWidget(checkerboard)
+        switches = Qt.QHBoxLayout()
+        switches.addWidget(checkerboard)
+        self.celebrations_toggle = Qt.QCheckBox("Celebrations")
+        self.celebrations_toggle.setToolTip("Show the welcome prompt, flying balloons, and spoken encouragement.")
+        switches.addWidget(self.celebrations_toggle)
+        switches.addStretch()
+        layout.addLayout(switches)
+
+    def set_celebrations(self, enabled):
+        self.preferences.setValue("celebrationsEnabled", enabled)
+        if enabled:
+            self.prompt_for_player()
+        else:
+            self.celebration_timer.stop()
+            self.celebration_voice_timer.stop()
+            self.hide_celebration()
+            if self.speech is not None:
+                self.speech.stop()
+
+    def hide_celebration(self):
+        self.celebration.hide()
+        self.balloons.flight.stop()
+        self.balloons.hide()
+
+    def prompt_for_player(self):
+        self.player_name = welcome_name(self, self.preferences.value("playerName", "", type=str))
+        if self.player_name:
+            self.preferences.setValue("playerName", self.player_name)
 
     def refresh_terrain_sizes(self):
         with QtCore.QSignalBlocker(self.terrain_menu):
             self.terrain_menu.clear()
-            for label, side in zip(("½ arm", "1 arm", "1½ arms", "2 arms"), self.sim.terrain_sizes()):
-                self.terrain_menu.addItem(f"{label} · {side} mm", side)
+            for side in self.sim.terrain_sizes():
+                self.terrain_menu.addItem(f"{side} mm", side)
             self.terrain_menu.setCurrentIndex(self.terrain_menu.findData(self.sim.side_mm))
 
     def change_terrain_size(self, index):
@@ -1327,14 +1637,19 @@ class Window(Qt.QMainWindow):
             slider.setInvertedAppearance(name != "M6")
             slider.setInvertedControls(name != "M6")
             detail = f"{config['label']} in " + ("percent open." if name == "M6" else "degrees.")
-            if name in ("M2", "M3", "M4"):
-                detail += " Positive on the left raises the joint in the left-facing working pose."
-            if name == "M5":
-                detail += " Viewed from the gripper tip toward the wrist, decreasing the angle rotates clockwise and increasing it rotates counterclockwise."
+            if name == "M1":
+                detail += " Increasing the angle turns the base clockwise in Top view."
+            elif name in ("M2", "M3"):
+                detail += " Positive angles bend this joint toward the tabletop in the left-facing working pose."
+            elif name == "M4":
+                detail += " Positive angles lower the wrist in the left-facing working pose."
+            elif name == "M5":
+                detail += " Increasing the angle turns the wrist counterclockwise when viewed from the gripper tip toward the wrist."
             slider.setAccessibleName(f"{name} {detail}")
             slider.setToolTip(detail)
             grid.addWidget(slider, row, 1)
             spin = Qt.QDoubleSpinBox()
+            spin.setToolTip(detail)
             spin.setFixedWidth(78)
             spin.setDecimals(1)
             spin.setRange(minimum, maximum)
@@ -1347,8 +1662,10 @@ class Window(Qt.QMainWindow):
             self.inputs[name] = slider, spin
             self.set_motor(name, self.goal[name])
             reset_column = Qt.QVBoxLayout()
-            reset = button(reset_column, "↺", lambda name=name, value=config["home"]: self.set_motor(name, value),
-                           description=f"Return {name} {config['label']} to its configured home value.")
+            reset = button(reset_column, "↺",
+                           lambda name=name: self.set_motor(name, self.settings.initial_targets(self.config)[name]),
+                           description=f"Return {name} {config['label']} to its startup value.")
+            reset.setAccessibleName(f"Reset {name} to startup value")
             reset.setFixedWidth(34)
             grid.addLayout(reset_column, row, 3)
 
@@ -1369,7 +1686,7 @@ class Window(Qt.QMainWindow):
 
     @staticmethod
     def display_angle(name, value):
-        return -value if name in ("M2", "M3", "M4") else value
+        return -value if name == "M1" else value
 
     def motor_display_range(self, name, motor):
         return sorted(self.display_angle(name, motor[limit]) for limit in ("min", "max"))
@@ -1471,23 +1788,40 @@ class Window(Qt.QMainWindow):
 
     @staticmethod
     def gripper_icon(opened):
-        pixmap = QtGui.QPixmap(24, 24)
+        pixmap = QtGui.QPixmap(36, 36)
         pixmap.fill(QtCore.Qt.GlobalColor.transparent)
         painter = QtGui.QPainter(pixmap)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        pen = QtGui.QPen(QtGui.QColor("#123966"), 2)
-        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        painter.drawLine(12, 3, 12, 7)
-        painter.drawLine(6, 7, 18, 7)
-        for direction in (-1, 1):
-            joint = 12 + direction * 6
-            tip = 12 + direction * (9 if opened else 4)
-            painter.drawLine(joint, 7, tip, 14)
-            painter.drawLine(tip, 14, tip, 19)
-        painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(QtGui.QColor("#075eef"))
-        painter.drawRoundedRect(10, 15 if not opened else 19, 4, 4, 1, 1)
+        hand = QtGui.QPainterPath(QtCore.QPointF(11, 2))
+        hand.lineTo(23, 2)
+        if opened:
+            hand.cubicTo(25, 5, 29, 8, 32, 11)
+            hand.quadTo(34, 15, 30, 15)
+            hand.lineTo(25, 12)
+            for tip_x, tip_y in ((25, 18), (19, 21), (13, 19), (7, 15)):
+                hand.quadTo(tip_x, tip_y + 4, tip_x - 4, tip_y)
+                hand.lineTo(tip_x - 6, 13)
+            hand.quadTo(4, 8, 11, 2)
+        else:
+            hand.cubicTo(28, 6, 34, 12, 32, 20)
+            hand.quadTo(31, 26, 24, 26)
+            hand.quadTo(21, 25, 24, 22)
+            hand.quadTo(29, 20, 25, 15)
+            hand.quadTo(19, 9, 12, 15)
+            hand.quadTo(7, 20, 12, 22)
+            hand.quadTo(16, 25, 12, 27)
+            hand.cubicTo(2, 26, 0, 12, 11, 2)
+        hand.closeSubpath()
+        painter.setPen(QtGui.QPen(QtGui.QColor("#533421"), 1.4))
+        painter.setBrush(QtGui.QColor("#ffd19e"))
+        painter.drawPath(hand)
+        painter.setPen(QtGui.QPen(QtGui.QColor("#102847"), 1.4))
+        if opened:
+            painter.drawLine(27, 20, 27, 29)
+            painter.drawLine(24, 26, 27, 29)
+            painter.drawLine(30, 26, 27, 29)
+        painter.setBrush(QtGui.QColor("#ffab35" if opened else "#45d591"))
+        painter.drawRoundedRect(13, 27 if opened else 17, 10, 8, 2, 2)
         painter.end()
         return QtGui.QIcon(pixmap)
 
@@ -1530,11 +1864,12 @@ class Window(Qt.QMainWindow):
         button(row, "Home", self.go_home, "primary")
         button(row, "Calibrate", self.settings)
         button(row, "Limits", self.limits)
-        button(row, "Speed", lambda: self.speed.setFocus())
         row.addStretch()
-        button(row, "Stop", lambda: self.inhibit("stop"), "stop")
-        button(row, "Emergency Stop", self.emergency, "stop")
-        button(row, "Run", self.resume, "run")
+        for key, callback in (("F5", self.resume), ("F6", self.pause),
+                              ("F7", lambda: self.inhibit("stop")), ("F8", self.emergency)):
+            shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(callback)
         self.grab_button = button(row, "Grab", self.grab_selected,
                                   description="Grab. Pick up and lift the highlighted simulator object.")
         self.ungrab_button = button(row, "Ungrab", self.ungrab,
@@ -1543,16 +1878,9 @@ class Window(Qt.QMainWindow):
             control.setAccessibleName(name)
             control.setText("")
             control.setIcon(self.gripper_icon(opened))
-            control.setIconSize(QtCore.QSize(24, 24))
+            control.setIconSize(QtCore.QSize(36, 36))
             control.setEnabled(False)
-        button(row, "Pause", self.pause)
-        self.speed = TouchSlider()
-        self.speed.setRange(1, 100)
-        self.speed.setValue(round(self.settings.speed))
-        self.speed.setMaximumWidth(180)
-        row.addWidget(self.speed)
-        self.speed_label = Qt.QLabel()
-        row.addWidget(self.speed_label)
+        self.motion_speed = round(self.settings.speed)
 
     def mode(self, sync):
         changed = sync != self.sync
@@ -1565,6 +1893,7 @@ class Window(Qt.QMainWindow):
                 self.worker.ending.set()
         self.sync = sync
         self.terrain_menu.setEnabled(not sync)
+        self.automatic_speed_menu.setEnabled(not sync)
         self.update_simulation_joint_limits()
         if changed:
             self.sim.end_object_drag()
@@ -1643,7 +1972,7 @@ class Window(Qt.QMainWindow):
             self.armed = True
             self.arm_pending = False
             self.last_sent = None
-            self.set_status("Robot armed. Press Run to start synchronized targets.", "success")
+            self.set_status("Robot armed. Press F5 to start synchronized targets.", "success")
 
     def arm(self):
         if not self.worker or not self.sync or self.latched or self.status.get("state") != "disarmed":
@@ -1743,7 +2072,8 @@ class Window(Qt.QMainWindow):
             path, _ = Qt.QFileDialog.getSaveFileName(self, "Save Recording", "arm.json", "JSON (*.json)")
             if path and self.capture:
                 try:
-                    extended = any(frame["motors"][name] > self.config["motors"][name]["max"]
+                    motors = self.config["motors"]
+                    extended = any(not motors[name]["min"] <= frame["motors"][name] <= motors[name]["max"]
                                    for frame in self.capture for name in ("M2", "M3"))
                     save_recording(path, self.sim.arm.config if extended else self.config, self.capture)
                     self.set_status("Recording saved.", "success")
@@ -1759,10 +2089,25 @@ class Window(Qt.QMainWindow):
                 except ValueError:
                     if self.sync or self.sim.legacy:
                         raise
-                    frames = load_recording(path, self.sim.arm.config)
+                    try:
+                        frames = load_recording(path, self.sim.arm.config)
+                    except ValueError as exc:
+                        previous = dict(self.sim.arm.config["motors"])
+                        previous["M2"] = {**previous["M2"], "min": self.config["motors"]["M2"]["min"]}
+                        for elbow in (previous["M3"],
+                                      {**self.config["motors"]["M3"],
+                                       "max": max(110, self.config["motors"]["M3"]["max"])}):
+                            previous["M3"] = elbow
+                            try:
+                                frames = load_recording(path, {**self.sim.arm.config, "motors": previous})
+                            except ValueError:
+                                continue
+                            break
+                        else:
+                            raise exc
                 self.playback = self.paused_offset = None
                 self.frames = frames
-                self.set_status("Recording loaded. Press Run to replay.", "success")
+                self.set_status("Recording loaded. Press F5 to replay.", "success")
             except (OSError, ValueError) as exc:
                 self.set_status(str(exc), "error")
 
@@ -1786,7 +2131,8 @@ class Window(Qt.QMainWindow):
             "or drag a shoulder, elbow, or wrist pitch link up or down. "
             "Pinch or use the wheel to zoom. Drag an object tile onto the terrain or click it to place automatically. "
             "Drag an object to move it, or select it and click the trash button. "
-            "Real Robot mode requires connection, matching calibration, Arm and Run.")
+            "Real Robot mode requires connection, matching calibration, Arm and F5.\n\n"
+            "Motion shortcuts\nF5 Run\nF6 Pause\nF7 Stop\nF8 Emergency Stop")
 
     def tick(self):
         now = time.monotonic()
@@ -1800,12 +2146,11 @@ class Window(Qt.QMainWindow):
                 frame = self.frames[self.play_index]
                 for name, value in frame["motors"].items():
                     self.set_motor(name, value)
-                self.speed.setValue(round(frame["speed"]))
+                self.motion_speed = round(frame["speed"])
                 self.play_index += 1
             if self.play_index == len(self.frames):
                 self.playback = self.frames = None
-        speed = self.speed.value()
-        self.speed_label.setText(f"{speed/100:.2f}×")
+        speed = self.motion_speed
         if self.grab_motion is not None:
             if not self.paused and not self.latched:
                 self.advance_grab(max(1, min(6, round(dt * 60))))
@@ -1823,9 +2168,11 @@ class Window(Qt.QMainWindow):
         state = self.status.get("state")
         sim_status = "Stopped" if self.latched else ("Paused" if self.paused else "Running")
         measured_angles = self.sim.measured_simulation()
+        base_actual = self.display_angle("M1", measured_angles["M1"])
+        base_target = self.display_angle("M1", self.goal["M1"])
         status_lines = [f"Simulator {sim_status} · Terrain {self.sim.side_mm:g} × {self.sim.side_mm:g} mm"
                         f" · Contacts: {self.sim.collision_status()}",
-                        f"Simulated base {measured_angles['M1']:.1f}° · Target {self.goal['M1']:.1f}°"]
+                        f"Simulated base {base_actual:.1f}° · Target {base_target:.1f}°"]
         if self.sim.grasp:
             status_lines.append(f"Holding object · Simulated jaws {measured_angles['M6']:.0f}% open")
         if self.worker:
@@ -1864,7 +2211,7 @@ QGroupBox { color: #08752c; font-size: 17px; font-weight: 900; background: #f7fa
             border-radius: 7px; margin-top: 24px; padding-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 7px; color: #08752c; background: #ffdc54;
                   border-radius: 4px; padding: 2px 9px; }
-QPushButton { background: #edf3fc; border: 1px solid #aabfdc; border-radius: 6px;
+QPushButton { background: #9cc9f5; color: #102847; border: 1px solid #608fbe; border-radius: 6px;
               padding: 6px 10px; font-weight: 600; }
 QFrame#header QPushButton, QFrame#stage QPushButton { background: #152d50; color: white; border-color: #425978; }
 QFrame#stage QPushButton[viewportTool="true"] { font-family: 'Segoe UI Symbol'; font-size: 20px; min-width: 26px; }
@@ -1892,6 +2239,11 @@ def main():
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1
     window.showMaximized()
+    window.preferences = QtCore.QSettings("Robot Arm", "Robotic Arm Control")
+    window.celebrations_toggle.setChecked(window.preferences.value("celebrationsEnabled", True, type=bool))
+    window.celebrations_toggle.toggled.connect(window.set_celebrations)
+    if window.celebrations_toggle.isChecked():
+        window.prompt_for_player()
     return app.exec()
 
 

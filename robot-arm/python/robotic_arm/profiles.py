@@ -103,11 +103,11 @@ def workspace(profile, step=100, margin=50, tag_size=50, tag_margin=10, *, simul
     return side, ((-edge, -edge), (edge, -edge), (edge, edge), (-edge, edge))
 
 
-def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None):
+def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None, joint_minima=None):
     """Write the simulator URDF for a model and return its modeled jaw travel in meters.
 
     Scale visual parts from the template, construct collision bodies from the geometry, and apply
-    optional joint maxima in degrees.
+    optional joint limits in degrees.
     """
     robot = XML.parse(template)
     finish = XML.Element("material", name="polished_stainless")
@@ -220,6 +220,8 @@ def build_urdf(profile, template, destination, jaw_travel, *, joint_maxima=None)
             origin.set("rpy", f"0 0 {math.pi}")
         if joint_maxima and name in joint_maxima:
             joint.find("limit").set("upper", str(math.radians(joint_maxima[name])))
+        if joint_minima and name in joint_minima:
+            joint.find("limit").set("lower", str(math.radians(joint_minima[name])))
         if name.startswith("M6"):
             joint.find("limit").set("upper", str(travel))
     robot.write(destination, encoding="utf-8", xml_declaration=True)

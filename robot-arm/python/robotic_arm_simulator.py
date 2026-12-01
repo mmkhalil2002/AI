@@ -49,8 +49,9 @@ class Simulator:
         simulation_config = config
         if not self.legacy:
             motors = dict(config["motors"])
-            for name, maximum in (("M2", 90), ("M3", 110)):
-                motors[name] = {**motors[name], "max": max(maximum, motors[name]["max"])}
+            for name, travel in (("M2", 90), ("M3", 120)):
+                motor = motors[name]
+                motors[name] = {**motor, "min": min(-travel, motor["min"]), "max": max(travel, motor["max"])}
             simulation_config = {**config, "motors": motors}
         self.pb.setGravity(0, 0, -9.81)
         self.pb.setTimeStep(1/240)
@@ -64,7 +65,8 @@ class Simulator:
                 with TemporaryDirectory() as directory:
                     urdf = Path(directory) / "arm.urdf"
                     travel = build_urdf(profile, template, urdf, config["jaw_travel_m"],
-                                        joint_maxima={name: motors[name]["max"] for name in ("M2", "M3")})
+                                        joint_maxima={name: motors[name]["max"] for name in ("M2", "M3")},
+                                        joint_minima={name: motors[name]["min"] for name in ("M2", "M3")})
                     self.robot = self.pb.loadURDF(str(urdf), useFixedBase=True,
                                                   flags=pb.URDF_USE_SELF_COLLISION)
         except Exception:
@@ -337,9 +339,10 @@ class Simulator:
         except StopIteration as complete:
             return complete.value
 
-    def iter_grip_profile(self, profile, x_mm, y_mm):
+    def iter_grip_profile(self, profile, x_mm, y_mm, *, speed_percent=100):
         if self.legacy or self.arm.fault or self.grasp or self.dragged_object is not None:
             raise MotionError("Pickup requires a ready ROT3U simulator and free gripper")
+        speed = number(speed_percent, 1, 100)
         x, y = (number(value, -self.side_mm / 2, self.side_mm / 2) / 1000 for value in (x_mm, y_mm))
         matches = []
         for key, item in self.objects.items():
@@ -357,14 +360,14 @@ class Simulator:
         try:
             retract = self.grasp_retraction_pose(approach_height)
             if retract is not None:
-                yield from self.grasp_move(retract, item["body"], retracting=True)
+                yield from self.grasp_move(retract, item["body"], speed, retracting=True)
             for pose in descent:
-                yield from self.grasp_move(dict(pose, M6=100), item["body"])
-            yield from self.grasp_move(dict(descent[-1], M6=0), item["body"], closing=True)
+                yield from self.grasp_move(dict(pose, M6=100), item["body"], speed)
+            yield from self.grasp_move(dict(descent[-1], M6=0), item["body"], speed, closing=True)
             if self.grasp is None or self.grasp[0] != key:
                 raise MotionError("Both jaws did not contact the target")
             for pose in lift:
-                yield from self.grasp_move(dict(pose, M6=self.grasp_opening), item["body"])
+                yield from self.grasp_move(dict(pose, M6=self.grasp_opening), item["body"], speed)
         except (MotionError, GeneratorExit):
             self.grasp_closing = False
             measured = self.measured_simulation()
@@ -497,7 +500,7 @@ class Simulator:
                 return pose
         raise MotionError("Straight-down approach exceeds the modeled joint limits")
 
-    def grasp_move(self, pose, target_body, *, closing=False, retracting=False):
+    def grasp_move(self, pose, target_body, speed, *, closing=False, retracting=False):
         jaws = {self.joints[name] for name in ("M6", "M6_mirror")}
         existing_contacts = {}
         if retracting:
@@ -507,8 +510,8 @@ class Simulator:
                 if link in jaws and other in (self.floor, self.backdrop, target_body):
                     key = other, link
                     existing_contacts[key] = min(contact[8], existing_contacts.get(key, 0))
-        for _ in range(600):
-            self.step(pose, 60, 1 / 60)
+        for _ in range(math.ceil(600 * 100 / speed)):
+            self.step(pose, speed, 1 / 60)
             touching = False
             for contact in self.pb.getContactPoints(bodyA=self.robot):
                 other, link = contact[2:4]

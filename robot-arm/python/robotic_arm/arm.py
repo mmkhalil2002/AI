@@ -245,11 +245,11 @@ class RobotArm:
             raise MotionError("Object pickup requires a local simulator")
         return scene
 
-    def begin_grip_selected_object(self):
+    def begin_grip_selected_object(self, *, speed_percent=100):
         """Build a pickup iterator using the selected virtual object's profile and current tabletop position.
 
-        Advance the iterator on the simulator's owning thread. Each yield reports a joint target,
-        and StopIteration carries the final result.
+        Supply a motion speed from 1 to 100 percent. Advance the iterator on the simulator's
+        owning thread. Each yield reports a joint target, and StopIteration carries the result.
         """
         scene = self._pickup_scene()
         item = scene.objects.get(scene.selected_object)
@@ -257,7 +257,8 @@ class RobotArm:
             raise MotionError("Select a virtual catalog object first")
         position, _ = scene.pb.getBasePositionAndOrientation(item["body"])
         x, y = (value * 1000 for value in position[:2])
-        return scene.iter_grip_profile(self.get_object_profile(item["profile_id"]), x, y)
+        return scene.iter_grip_profile(self.get_object_profile(item["profile_id"]), x, y,
+                                       speed_percent=speed_percent)
 
     def get_object_observations(self):
         """Return camera observations by track ID, or an empty dictionary when tracking is unavailable."""
