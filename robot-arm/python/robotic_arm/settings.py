@@ -52,6 +52,7 @@ class Settings:
     approach_clearance: float = 20
     objects_db_dir: Path = ROOT / "objects_db"
     object_selection_timeout_ms: int = 10000
+    celebrations_enabled: bool = True
 
     def initial_targets(self, calibration):
         """Convert canonical startup angles and closure from the environment to M1–M6 wire targets."""
@@ -168,4 +169,6 @@ def load_settings(path=None) -> Settings:
                     optional("GRIPPER_OPEN_CLEARANCE_MM", 5, 0, 100),
                     optional("GRIPPER_APPROACH_CLEARANCE_MM", 20, 0, 200),
                     (ROOT / values.get("OBJECTS_DB_DIR", "objects_db")).resolve(),
-                    int(optional("OBJECT_SELECTION_TIMEOUT_MS", 10000, 1, 60000)))
+                    int(optional("OBJECT_SELECTION_TIMEOUT_MS", 10000, 1, 60000)),
+                    celebrations_enabled=choice("CELEBRATIONS_ENABLED", ("true", "false")) == "true"
+                    if "CELEBRATIONS_ENABLED" in values else True)

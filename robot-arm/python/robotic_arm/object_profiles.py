@@ -9,7 +9,7 @@ from .profiles import positive
 
 SHAPES = {
     "cube": "Cube", "cuboid": "Block", "cone": "Cone", "sphere": "Ball",
-    "cylinder": "Horizontal cylinder", "triangular_prism": "Triangular prism",
+    "cylinder": "Cylinder", "triangular_prism": "Triangular prism",
     "parallelepiped": "Parallelepiped",
 }
 
@@ -54,8 +54,9 @@ def load_object_profiles(directory):
             approximation = None
             if shape in ("sphere", "cone", "cylinder"):
                 width = positive(dims["diameter"], "diameter")
-                length = positive(dims["length"], "length") if shape == "cylinder" else width
-                height = positive(dims["height"], "height") if shape == "cone" else width
+                length = width
+                height_key = {"cone": "height", "cylinder": "length"}.get(shape)
+                height = positive(dims[height_key], height_key) if height_key else width
             elif shape == "triangular_prism":
                 width = positive(dims["triangle_base"], "triangle base")
                 length = positive(dims["depth"], "depth")

@@ -153,7 +153,7 @@ HEADER_ICONS = {
     "Save Recording": "SP_DialogSaveButton",
     "Replay": "SP_DialogOpenButton",
     "Help": "SP_DialogHelpButton",
-    "Exit": None,
+    "Exit": "SP_DialogCloseButton",
 }
 
 
@@ -200,22 +200,6 @@ def describe_button(widget, label, description=None):
                 painter.setBrush(ink)
                 painter.drawEllipse(QtCore.QPoint(4, 7), 1.5, 1.5)
                 painter.drawEllipse(QtCore.QPoint(8, 15), 1.5, 1.5)
-            elif label == "Exit":
-                outline = QtGui.QPen(QtGui.QColor("white"), 1.7)
-                outline.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-                outline.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(outline)
-                painter.drawPolyline(QtGui.QPolygon([
-                    QtCore.QPoint(12, 5), QtCore.QPoint(4, 5),
-                    QtCore.QPoint(4, 18), QtCore.QPoint(12, 18),
-                ]))
-                outline.setColor(QtGui.QColor("#76ecff"))
-                outline.setWidthF(2.2)
-                painter.setPen(outline)
-                painter.drawLine(8, 11, 19, 11)
-                painter.drawPolyline(QtGui.QPolygon([
-                    QtCore.QPoint(15, 7), QtCore.QPoint(19, 11), QtCore.QPoint(15, 15),
-                ]))
             else:
                 painter.setPen(QtCore.Qt.PenStyle.NoPen)
                 painter.setBrush(QtGui.QColor("#dc2626"))
@@ -224,6 +208,24 @@ def describe_button(widget, label, description=None):
             widget.setIcon(QtGui.QIcon(image))
         else:
             widget.setIcon(widget.style().standardIcon(getattr(Qt.QStyle.StandardPixmap, icon_name)))
+        if label == "Exit":
+            artwork = QtGui.QPixmap(str(Path(__file__).with_name("exit-button.png")))
+            if not artwork.isNull():
+                size = QtCore.QSize(48, 48)
+                artwork = artwork.scaled(size, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                         QtCore.Qt.TransformationMode.SmoothTransformation)
+                rounded = QtGui.QPixmap(artwork.size())
+                rounded.fill(QtCore.Qt.GlobalColor.transparent)
+                painter = QtGui.QPainter(rounded)
+                painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+                painter.setPen(QtCore.Qt.PenStyle.NoPen)
+                painter.setBrush(QtGui.QBrush(artwork))
+                painter.drawRoundedRect(QtCore.QRectF(rounded.rect()), 9, 9)
+                painter.end()
+                widget.setIcon(QtGui.QIcon(rounded))
+                widget.setIconSize(rounded.size())
+                widget.setFixedSize(rounded.size())
+                widget.setObjectName("exitButton")
         tooltip = f"{label}. {tooltip}"
     widget.setToolTip(tooltip)
 
@@ -1148,7 +1150,7 @@ class Window(Qt.QMainWindow):
             self.set_status(str(exc), "error")
 
     def celebrate_grab(self):
-        if not self.celebrations_toggle.isChecked() or not self.player_name:
+        if not self.settings.celebrations_enabled or not self.player_name:
             return
         try:
             entries = json.loads(Path(__file__).with_name("celebration-messages.json").read_text(encoding="utf-8"))
@@ -1548,24 +1550,7 @@ class Window(Qt.QMainWindow):
         layout.addLayout(floor_options)
         checkerboard = Qt.QCheckBox("Checkerboard floor")
         checkerboard.toggled.connect(self.set_floor_checkerboard)
-        switches = Qt.QHBoxLayout()
-        switches.addWidget(checkerboard)
-        self.celebrations_toggle = Qt.QCheckBox("Celebrations")
-        self.celebrations_toggle.setToolTip("Show the welcome prompt, flying balloons, and spoken encouragement.")
-        switches.addWidget(self.celebrations_toggle)
-        switches.addStretch()
-        layout.addLayout(switches)
-
-    def set_celebrations(self, enabled):
-        self.preferences.setValue("celebrationsEnabled", enabled)
-        if enabled:
-            self.prompt_for_player()
-        else:
-            self.celebration_timer.stop()
-            self.celebration_voice_timer.stop()
-            self.hide_celebration()
-            if self.speech is not None:
-                self.speech.stop()
+        layout.addWidget(checkerboard)
 
     def hide_celebration(self):
         self.celebration.hide()
@@ -1573,9 +1558,10 @@ class Window(Qt.QMainWindow):
         self.balloons.hide()
 
     def prompt_for_player(self):
-        self.player_name = welcome_name(self, self.preferences.value("playerName", "", type=str))
+        preferences = QtCore.QSettings("Robot Arm", "Robotic Arm Control")
+        self.player_name = welcome_name(self, preferences.value("playerName", "", type=str))
         if self.player_name:
-            self.preferences.setValue("playerName", self.player_name)
+            preferences.setValue("playerName", self.player_name)
 
     def refresh_terrain_sizes(self):
         with QtCore.QSignalBlocker(self.terrain_menu):
@@ -1788,42 +1774,11 @@ class Window(Qt.QMainWindow):
 
     @staticmethod
     def gripper_icon(opened):
-        pixmap = QtGui.QPixmap(36, 36)
-        pixmap.fill(QtCore.Qt.GlobalColor.transparent)
-        painter = QtGui.QPainter(pixmap)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        hand = QtGui.QPainterPath(QtCore.QPointF(11, 2))
-        hand.lineTo(23, 2)
-        if opened:
-            hand.cubicTo(25, 5, 29, 8, 32, 11)
-            hand.quadTo(34, 15, 30, 15)
-            hand.lineTo(25, 12)
-            for tip_x, tip_y in ((25, 18), (19, 21), (13, 19), (7, 15)):
-                hand.quadTo(tip_x, tip_y + 4, tip_x - 4, tip_y)
-                hand.lineTo(tip_x - 6, 13)
-            hand.quadTo(4, 8, 11, 2)
-        else:
-            hand.cubicTo(28, 6, 34, 12, 32, 20)
-            hand.quadTo(31, 26, 24, 26)
-            hand.quadTo(21, 25, 24, 22)
-            hand.quadTo(29, 20, 25, 15)
-            hand.quadTo(19, 9, 12, 15)
-            hand.quadTo(7, 20, 12, 22)
-            hand.quadTo(16, 25, 12, 27)
-            hand.cubicTo(2, 26, 0, 12, 11, 2)
-        hand.closeSubpath()
-        painter.setPen(QtGui.QPen(QtGui.QColor("#533421"), 1.4))
-        painter.setBrush(QtGui.QColor("#ffd19e"))
-        painter.drawPath(hand)
-        painter.setPen(QtGui.QPen(QtGui.QColor("#102847"), 1.4))
-        if opened:
-            painter.drawLine(27, 20, 27, 29)
-            painter.drawLine(24, 26, 27, 29)
-            painter.drawLine(30, 26, 27, 29)
-        painter.setBrush(QtGui.QColor("#ffab35" if opened else "#45d591"))
-        painter.drawRoundedRect(13, 27 if opened else 17, 10, 8, 2, 2)
-        painter.end()
-        return QtGui.QIcon(pixmap)
+        filename = "ungrab-hand.png" if opened else "grab-hand.png"
+        artwork = QtGui.QPixmap(str(Path(__file__).with_name(filename)))
+        icon = QtGui.QIcon(artwork)
+        icon.addPixmap(artwork, QtGui.QIcon.Mode.Disabled)
+        return icon
 
     def connection(self):
         layout = self.group("Robot Status")
@@ -1878,7 +1833,8 @@ class Window(Qt.QMainWindow):
             control.setAccessibleName(name)
             control.setText("")
             control.setIcon(self.gripper_icon(opened))
-            control.setIconSize(QtCore.QSize(36, 36))
+            control.setProperty("gripperAction", True)
+            control.setIconSize(QtCore.QSize(48, 48))
             control.setEnabled(False)
         self.motion_speed = round(self.settings.speed)
 
@@ -2190,6 +2146,7 @@ class Window(Qt.QMainWindow):
         self.update_tracking()
 
     def closeEvent(self, event):
+        self.timer.stop()
         self.cancel_grab()
         if self.worker:
             self.worker.ending.set()
@@ -2214,6 +2171,7 @@ QGroupBox::title { subcontrol-origin: margin; left: 7px; color: #08752c; backgro
 QPushButton { background: #9cc9f5; color: #102847; border: 1px solid #608fbe; border-radius: 6px;
               padding: 6px 10px; font-weight: 600; }
 QFrame#header QPushButton, QFrame#stage QPushButton { background: #152d50; color: white; border-color: #425978; }
+QFrame#header QPushButton#exitButton { background: transparent; border: none; padding: 0; }
 QFrame#stage QPushButton[viewportTool="true"] { font-family: 'Segoe UI Symbol'; font-size: 20px; min-width: 26px; }
 QPushButton:checked, QFrame#header QPushButton:checked, QPushButton[role="primary"] {
               background: #075eef; color: white; }
@@ -2222,6 +2180,7 @@ QFrame#stage QPushButton[cameraMode="true"]:checked { background: #152d50; borde
 QPushButton[role="stop"] { background: #c71f32; color: white; }
 QPushButton[role="run"] { background: #178743; color: white; }
 QPushButton:disabled { color: #687b94; }
+QPushButton[gripperAction="true"]:disabled { background: #c4cbd3; border-color: #a4adb9; }
 QSlider::groove:horizontal { height: 5px; background: #aabbd1; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #075eef; border-radius: 2px; }
 QSlider::handle:horizontal { width: 14px; background: #075eef; border-radius: 7px; margin: -5px 0; }
@@ -2239,10 +2198,7 @@ def main():
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1
     window.showMaximized()
-    window.preferences = QtCore.QSettings("Robot Arm", "Robotic Arm Control")
-    window.celebrations_toggle.setChecked(window.preferences.value("celebrationsEnabled", True, type=bool))
-    window.celebrations_toggle.toggled.connect(window.set_celebrations)
-    if window.celebrations_toggle.isChecked():
+    if window.settings.celebrations_enabled:
         window.prompt_for_player()
     return app.exec()
 

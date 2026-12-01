@@ -92,6 +92,28 @@ class Localizer:
         return [squares[key] for key in order], np.arange(4, dtype=np.int32).reshape(-1, 1)
 
     @staticmethod
+    def cylinder_silhouette(footprint, camera, dimensions):
+        """Fit the projected top and bottom circles of an upright cylinder on the table plane."""
+        points = footprint.reshape(-1, 2)
+        camera_xy = camera[:2]
+        direction = points.mean(axis=0) - camera_xy
+        distance = np.linalg.norm(direction)
+        radial = direction / distance if distance > 1e-6 else np.array([1., 0.])
+        lateral = np.array([-radial[1], radial[0]])
+        radius = dimensions[0] / 2
+        scale = 1 - dimensions[2] / camera[2]
+        across = points @ lateral
+        top = (max(points @ radial) - radius / scale) * radial + (min(across) + max(across)) / 2 * lateral
+        base = camera_xy + (top - camera_xy) * scale
+        angles = np.arange(32) * (math.tau / 32)
+        circle = radius * np.column_stack((np.cos(angles), np.sin(angles)))
+        expected = cv2.convexHull(np.vstack((base + circle, top + circle / scale)).astype(np.float32))
+        observed = cv2.convexHull(footprint)
+        overlap, _ = cv2.intersectConvexConvex(observed, expected)
+        union = cv2.contourArea(observed) + cv2.contourArea(expected) - overlap
+        return 2 * (1 - overlap / union), top
+
+    @staticmethod
     def classify_catalog(contour, plane, homography, camera, pixel, candidates):
         """Compare a segmented contour to the candidate catalog footprints for its color.
 
@@ -107,13 +129,18 @@ class Localizer:
         pixel_width = np.linalg.norm(adjacent - center)
         scores = []
         for name, dimensions, profile_id in candidates:
-            box = name in ("Cube", "Block", "Parallelepiped")
-            measurement = top_footprint if box else footprint
+            if name == "Cylinder":
+                if camera[2] > dimensions[2]:
+                    error, _ = Localizer.cylinder_silhouette(footprint, camera, dimensions)
+                    scores.append((error, name, dimensions, profile_id))
+                continue
+            flat_top = name in ("Cube", "Block", "Parallelepiped")
+            measurement = top_footprint if flat_top else footprint
             measured = sorted(cv2.minAreaRect(measurement)[1])
             if measured[0] <= 0:
                 continue
             fill = cv2.contourArea(measurement) / math.prod(measured)
-            height = dimensions[2] if box else dimensions[2] / 2
+            height = dimensions[2] if flat_top else dimensions[2] / 2
             # Correct the projected footprint for its assumed height above the table.
             scale = 1 - height / camera[2]
             measured = [(value + pixel_width) * scale for value in measured]
@@ -197,8 +224,14 @@ class Localizer:
                     continue
                 name, dimensions, profile_id = classification
                 height = dimensions[2] if dimensions is not None else None
+                if catalog and name == "Cylinder" and camera[2] > height:
+                    footprint = cv2.perspectiveTransform(contour.astype(np.float32), homography)
+                    _, center = self.cylinder_silhouette(footprint, camera, dimensions)
+                    pixel = tuple(cv2.perspectiveTransform(center.reshape(1, 1, 2),
+                                                           np.linalg.inv(homography))[0, 0])
                 q, tabletop = plane_point(homography, pixel)
-                known = height is not None and name in ("Cube", "Block", "Parallelepiped")
+                known = height is not None and (name in ("Cube", "Block", "Parallelepiped")
+                                                or name == "Cylinder" and catalog)
                 point = height_point(intrinsics, rotation, translation, pixel, height) if known else tabletop
                 if dimensions:
                     scale_point = height_point(intrinsics, rotation, translation, (pixel[0] + 1, pixel[1]),

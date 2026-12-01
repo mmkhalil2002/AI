@@ -545,7 +545,7 @@ class SimulatorTests(unittest.TestCase):
         pixel = transform @ np.array([-.105, .05, 0, 1])
         point = QPointF((1 + pixel[0] / pixel[3]) * viewport.width() / 2,
                         (1 - pixel[1] / pixel[3]) * viewport.height() / 2)
-        tile = window.object_tiles["cube_blue"]
+        tile = window.object_tiles["cylinder_blue"]
         mime = QMimeData()
         mime.setData(tile.mime_type, tile.profile_id.encode("ascii"))
         for _ in range(2):
@@ -554,8 +554,13 @@ class SimulatorTests(unittest.TestCase):
             viewport.dropEvent(event)
             self.assertEqual(len(window.sim.objects), 1)
         item = next(iter(window.sim.arm.get_objects().values()))
-        self.assertEqual(item["profile_id"], "cube_blue")
+        self.assertEqual(item["profile_id"], "cylinder_blue")
+        self.assertEqual(item["dimensions_mm"], {"width": 18, "length": 18, "height": 36})
         np.testing.assert_allclose([item["x_mm"], item["y_mm"]], [-105, 50], atol=.01)
+        for _ in range(60):
+            window.sim.step(window.goal, window.motion_speed, 1 / 60)
+        item = next(iter(window.sim.arm.get_objects().values()))
+        self.assertAlmostEqual(item["z_mm"], 18, delta=.2)
         window.reset_demo()
         shoulder = window.sim.measured_simulation()["M2"]
         window.inputs["M2"][0].setValue(350)

@@ -125,6 +125,7 @@ class RenderedCameraTests(unittest.TestCase):
         for position in ((-110, 47), (-60, 47)):
             scene.arm.add_object("cube_blue", position)
         scene.arm.add_object("cuboid_blue", (95, 47))
+        scene.arm.add_object("cylinder_red", (-145, -70))
         profiles = load_object_profiles(settings.objects_db_dir)
         types = [(PROFILE_SHAPES[p["shape"]], p["simulation_size_mm"],
                   tuple(bytes.fromhex(p["rgb"][1:])), p["id"]) for p in profiles.values()]
@@ -137,7 +138,14 @@ class RenderedCameraTests(unittest.TestCase):
             cubes = [item for item in detections if item["profile_id"] == "cube_blue"]
             self.assertGreaterEqual(len(cubes), 2 if tilt == 0 else 1, (tilt, status, detections))
             self.assertEqual(sum(item["profile_id"] == "cuboid_blue" for item in detections), 1)
-            self.assertEqual(len(detections), 3)
+            self.assertEqual(len(detections), 4)
+            cylinders = [item for item in detections if item["profile_id"] == "cylinder_red"]
+            self.assertEqual(len(cylinders), 1, (tilt, status, detections))
+            cylinder = cylinders[0]
+            self.assertTrue(cylinder["valid"])
+            self.assertAlmostEqual(cylinder["x_mm"], -145, delta=3)
+            self.assertAlmostEqual(cylinder["y_mm"], -70, delta=3)
+            self.assertEqual(cylinder["z_mm"], 18)
             self.assertTrue(all(not item["valid"] for item in detections if item["profile_id"] is None))
             tracks._associate(detections, now)
             observed = [object_id for object_id, item in tracks.observations().items()
