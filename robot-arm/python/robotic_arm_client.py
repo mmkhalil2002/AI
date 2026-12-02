@@ -1259,7 +1259,13 @@ class Window(Qt.QMainWindow):
             if math.hypot(gap_x, gap_y) <= .025 and low[2] <= z <= high[2] + .12:
                 distance = math.hypot(x - (low[0] + high[0]) / 2, y - (low[1] + high[1]) / 2)
                 candidates.append((distance, instance))
-        return min(candidates)[1] if candidates else None
+        if candidates:
+            return min(candidates)[1]
+        if len(self.game_objects) == 1:
+            instance = next(iter(self.game_objects))
+            if self.sim.object_off_terrain(instance):
+                return instance
+        return None
 
     def ungrab(self):
         if self.ungrab_button.isEnabled():
@@ -1278,6 +1284,8 @@ class Window(Qt.QMainWindow):
             return
         self.sim.select_instance(target)
         try:
+            if target in self.game_objects and self.sim.object_off_terrain(target):
+                self.sim.restore_fallen_game_object(target, self.game_slots())
             self.grab_motion = self.sim.arm.begin_grip_selected_object(
                 speed_percent=self.automatic_speed_menu.currentData())
         except (MotionError, ValueError) as exc:
@@ -1444,6 +1452,11 @@ class Window(Qt.QMainWindow):
         self.selection_changed()
         self.set_status("Virtual objects cleared.", "success")
 
+    @staticmethod
+    def game_slots():
+        return [(radius * math.cos(angle), radius * math.sin(angle))
+                for radius in (145, 185) for angle in (math.tau * i / 24 for i in range(24))]
+
     def start_game(self):
         if not self.game_button.isEnabled():
             return
@@ -1474,8 +1487,7 @@ class Window(Qt.QMainWindow):
             self.sim.resize_terrain(400)
             profiles = [profile for profile in self.object_profiles.values()
                         if profile["shape"] in ("cube", "cuboid", "cylinder")]
-            slots = [(radius * math.cos(angle), radius * math.sin(angle))
-                     for radius in (145, 185) for angle in (math.tau * i / 24 for i in range(24))]
+            slots = self.game_slots()
             random.shuffle(slots)
             used = []
             for x, y in slots:

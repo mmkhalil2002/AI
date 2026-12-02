@@ -767,6 +767,35 @@ class Simulator:
             raise ValueError("Release the grasped object first")
         return self.objects[instance]
 
+    def object_off_terrain(self, instance):
+        low, high = self.pb.getAABB(self.objects[instance]["body"])
+        half = self.side_mm / 2000
+        return low[2] < self.terrain_top - .002 or any(low[i] < -half or high[i] > half for i in (0, 1))
+
+    def restore_fallen_game_object(self, instance, slots):
+        item = self.movable_object(instance)
+        body = item["body"]
+        start, orientation = self.pb.getBasePositionAndOrientation(body)
+        velocity = self.pb.getBaseVelocity(body)
+        upright = (0, 0, 0, 1)
+        dimensions = tuple(value * 1000 for value in item["size"])
+        nearby_slots = sorted(slots, key=lambda xy: math.dist(xy, (start[0] * 1000, start[1] * 1000)))
+        for x, y in nearby_slots:
+            position = (x / 1000, y / 1000, item["size"][2] / 2)
+            try:
+                self.plan_catalog_grasp(dimensions, position, upright, shape=item["name"])
+            except MotionError:
+                continue
+            self.pb.resetBasePositionAndOrientation(body, (position[0], position[1], position[2] + .0005), upright)
+            if self.valid_object_position(body, instance):
+                self.pb.resetBaseVelocity(body, (0, 0, 0), (0, 0, 0))
+                if self.tracking:
+                    self.tracking.invalidate()
+                return
+        self.pb.resetBasePositionAndOrientation(body, start, orientation)
+        self.pb.resetBaseVelocity(body, *velocity)
+        raise MotionError("No clear pickup position is available for the fallen object.")
+
     def begin_object_drag(self, instance):
         if self.dragged_object is not None:
             raise ValueError("An object is already being dragged")

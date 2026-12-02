@@ -346,9 +346,13 @@ class SimulatorTests(unittest.TestCase):
                 window.selection_changed()
                 self.assertTrue(window.grab_button.isEnabled())
             else:
-                window.sim.arm.select_object(instance)
-                window.selection_released()
+                scene = window.sim
+                body = scene.objects[instance]["body"]
+                scene.pb.resetBasePositionAndOrientation(body, (-.236, -.236, -.018), (0, 0, 0, 1))
+                self.assertTrue(scene.object_off_terrain(instance))
+                self.assertIsNone(scene.selected_object)
             window.grab_button.click()
+            self.assertFalse(scene.object_off_terrain(instance))
             for _ in range(400):
                 if window.grab_motion is None:
                     break
