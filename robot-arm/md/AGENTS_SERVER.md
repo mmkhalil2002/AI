@@ -37,7 +37,7 @@ Both applications must implement the same versioned protocol and motor configura
 | M5 | Wrist rotation | degrees |
 | M6 | Two-jaw clamp / gripper | percent open (0–100) |
 
-Five rotational axes plus one gripper actuator. Define joint zero, direction, axis, physical travel, speed, PWM endpoints and channel per motor in configuration. Use the approved PCA9685 mapping M1–M6 to CH0–CH5 respectively. Do not assume 180-degree travel or that all joints share the same limits. Convert degrees to radians for PyBullet; map gripper percentage to calibrated jaw travel and motor angle. Model both jaws with mechanically consistent motion.
+Five rotational axes plus one gripper actuator. Define joint zero, direction, axis, physical travel, speed, PWM endpoints and channel per motor in configuration. Allow each motor to use any distinct PCA9685 channel from CH0–CH15; sample values are not fixed wiring assignments. Do not assume 180-degree travel or that all joints share the same limits. Convert degrees to radians for PyBullet; map gripper percentage to calibrated jaw travel and motor angle. Model both jaws with mechanically consistent motion.
 
 ## Communication protocol
 Use authenticated WebSocket messages encoded as JSON. Proposed configurable port: 8765. Bind the server to a configured LAN interface (0.0.0.0 only when explicitly configured). Use firewall restrictions and TLS or a trusted private network; never expose an unauthenticated motor controller to the internet.
@@ -62,7 +62,7 @@ Example server response:
 - Synchronization means matching target angles, not guaranteed simultaneous or identical actual motion. Use calibrated feedback and trajectory timing for improved accuracy.
 
 ## Raspberry Pi hardware and safety
-- Required controller: PCA9685 16-channel PWM board over I2C using Adafruit ServoKit. Default address 0x40; M1–M6 map to CH0–CH5. Confirm PWM servo compatibility before enabling outputs. Other motor types cannot be driven directly by this board.
+- Required controller: PCA9685 16-channel PWM board over I2C using Adafruit ServoKit. Default address 0x40; motor channels are individually configured as distinct values from CH0–CH15. Confirm PWM servo compatibility before enabling outputs. Other motor types cannot be driven directly by this board.
 - Connect Pi physical pin 1 (3.3 V) to VCC, pin 3 (GPIO2/SDA) to SDA, pin 5 (GPIO3/SCL) to SCL and pin 6 (GND) to GND; connect the external servo supply to V+ and common ground; verify board pinout, pull-ups and address. Use a common signal ground. Enable I2C in Ubuntu and verify with i2c-tools.
 - Use an independent regulated servo supply rated for the actual motor voltage and combined peak/stall current. Do not power six servos from the Pi GPIO power pins. Provide appropriate fusing and wiring.
 - Start disarmed; no unexpected motion on boot, reconnect or application launch. Require explicit enabling after checking initial pose. Calibrate one motor at a time with unloaded mechanisms and restricted travel.
@@ -83,10 +83,10 @@ Verify I2C availability, permissions, Blinka support and controller address on t
 
 ## Server deliverables
 - `python/robotic_arm_server.py` and the shared controller, protocol, and trajectory code under `python/robotic_arm/`
-- Use the installable `robotic_arm` package for mock and PCA9685 motion and run one watchdog/control loop. Load `SERVER_BIND`, `SERVER_PORT`, and `SERVER_DEFAULT_MODE` from the shared `python/.env`. Keep `ARM_TOKEN` in the process environment.
+- Use the installable `robotic_arm` package for mock and PCA9685 motion and run one watchdog/control loop. Load `SERVER_BIND`, `SERVER_PORT`, `SERVER_DEFAULT_MODE`, and the single motor channel map from `config/.env-common`. Keep `ARM_TOKEN` in the process environment.
 - Report the shared motion digest in the existing version-1 status and hello responses. Require a matching digest in addition to calibration and explicit operator authorization before arming.
-- config/motor_config.json, config/run-server-ubuntu.sh
-- requirements-server.txt, README_SERVER.md, VERIFICATION_SERVER.md and server tests
+- config/.env-common, config/run-server-ubuntu.sh
+- requirements-server.txt, README_SERVER.md and server tests
 - No GUI, PyBullet or Qt dependency.
 - Serialize hardware access in one control loop; use monotonic time for watchdog and trajectory timing.
 - Reject movement unless armed and calibrated; emergency stop is latched. Report accepted targets and applied PWM commands separately from measured angles.
@@ -117,10 +117,10 @@ Verify I2C availability, permissions, Blinka support and controller address on t
 - Disconnect, watchdog and emergency stop prevent further commanded movement; reconnect does not automatically arm.
 - Recordings can be saved, loaded and replayed; invalid recordings are rejected.
 - Actual motor calibration and safe stop behavior are verified separately on hardware. Compare measured positions against targets when feedback exists; report error and latency without inventing tolerances or measurements.
-- Update README.md with installation, launch, configuration and troubleshooting instructions. Update VERIFICATION.md with tests executed, results, limitations and untested hardware functions. Never claim hardware tests were performed without evidence.
+- Update README.md with installation, launch, configuration and troubleshooting instructions. Never claim hardware tests were performed without evidence.
 
 ## Open decisions and assumptions
-The approved GUI is a visual mockup, not working software. Physical dimensions, CAD files, servo models, supply voltage/current, joint limits, feedback availability, mounting and safe stop behavior are not yet confirmed. PCA9685 and the latest GUI design are approved requirements. CH0–CH5 and address 0x40 are the specified mapping/default address; port 8765, command rate and watchdog timing remain proposed defaults pending validation. Obtain these details before enabling real motion. The implementation must remain usable in simulation and mock modes while these details are pending.
+The approved GUI is a visual mockup, not working software. Physical dimensions, CAD files, servo models, supply voltage/current, joint limits, feedback availability, mounting and safe stop behavior are not yet confirmed. PCA9685 and the latest GUI design are approved requirements. Address 0x40 is the default; channel assignments are user-configured per motor from CH0–CH15. Port 8765, command rate and watchdog timing remain proposed defaults pending validation. Obtain these details before enabling real motion. The implementation must remain usable in simulation and mock modes while these details are pending.
 
 
 ## Simulator object selection and mode integration

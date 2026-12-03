@@ -39,7 +39,7 @@ The GUI must show each slider’s motion and units. Label M1 left/right, M2–M4
 | M5 | Wrist rotation | degrees |
 | M6 | Two-jaw clamp / gripper | percent open (0–100) |
 
-Five rotational axes plus one gripper actuator. Define joint zero, direction, axis, physical travel, speed, PWM endpoints and channel per motor in configuration. Use the approved PCA9685 mapping M1–M6 to CH0–CH5 respectively. Do not assume 180-degree travel or that all joints share the same limits. Convert degrees to radians for PyBullet; map gripper percentage to calibrated jaw travel and motor angle. Model both jaws with mechanically consistent motion.
+Five rotational axes plus one gripper actuator. Define joint zero, direction, axis, physical travel, speed, PWM endpoints and channel per motor in configuration. Allow each motor to use any distinct PCA9685 channel from CH0–CH15; sample values are not fixed wiring assignments. Do not assume 180-degree travel or that all joints share the same limits. Convert degrees to radians for PyBullet; map gripper percentage to calibrated jaw travel and motor angle. Model both jaws with mechanically consistent motion.
 
 ## GUI requirements — approved visual reference
 
@@ -52,7 +52,7 @@ The user approved the realistic robotic arm appearance and requested the revised
 - Vertical toolbar at the left edge of the right-hand viewport: Orbit, Pan, Zoom, Front, Side, Top and Reset. Include XYZ axes, perspective camera, gridded floor and selectable pickup objects. Support mouse camera interaction and resizing.
 - Model the physical arm shown in the approved reference: circular black base with gold spacers and fasteners, black/dark-gray mechanical side plates, visible servo housings, two articulated arm links, wrist assembly, routed red/yellow/black servo wiring and white two-jaw gripper. Use detailed solid meshes, realistic materials, lighting and shadows. Attach each component to the correct moving link. Cable visuals must not interfere with collision geometry. Do not use the reference screenshot as the rendered arm.
 - Below Connection & Status and Operating Mode, show Motor Controls (6) with six rows for M1 Base Rotation, M2 Shoulder, M3 Elbow, M4 Wrist Vertical, M5 Wrist Rotation, and M6 Gripper. Each row has a slider, editable numeric value, unit and reset button. Reset must respect calibration and safety limits. All six controls update the actual 3D geometry interactively.
-- Left middle compact/collapsible panels: Motor Angles and PCA9685. Display target and simulated values distinctly from measured hardware values. Label the reference's live angle table as commanded/simulated unless actual sensors are available; show measured values as unavailable otherwise. PCA9685 panel displays actual communication status, I2C address 0x40 and channels CH0–CH5; never hard-code a green Online status. Show controller status as text and a simple status indicator only; never display a PCA9685 board photograph, illustration or 3D model anywhere in the GUI.
+- Left middle compact/collapsible panels: Motor Angles and PCA9685. Display target and simulated values distinctly from measured hardware values. Label the reference's live angle table as commanded/simulated unless actual sensors are available; show measured values as unavailable otherwise. PCA9685 panel displays actual communication status, configured I2C address and each configured motor channel; never hard-code a green Online status or fixed channel list. Show controller status as text and a simple status indicator only; never display a PCA9685 board photograph, illustration or 3D model anywhere in the GUI.
 - Place Connection & Status at the top of the left sidebar. Show Raspberry Pi host and port, Connect/Disconnect, connection and simulator status, synchronization state, and fault information. Put Arm, Disarm, and Reset Fault in the panel’s right-click menu. Place Operating Mode in its own panel immediately below. The screenshot IP address is illustrative only.
 - Bottom toolbar: Home, Calibrate, Limits, Speed, red Stop, green Run, Pause and speed slider with multiplier. Provide a distinct latched emergency-stop action and independent physical emergency stop. Home and Run must obey server limits and arming rules. Record/Replay must support save/load and playback controls.
 - In synchronized mode send complete six-motor target snapshots as the virtual arm moves; server applies calibrated, rate-limited commands to PCA9685. Keep GUI responsive using background networking and coalesce outdated targets.
@@ -112,11 +112,11 @@ Optional modeling/rendering packages: `trimesh`, `PyOpenGL`. FreeCAD and Blender
 
 ## Client deliverables
 - `python/robotic_arm_client.py`, `python/robotic_arm_simulator.py`, and the shared package under `python/robotic_arm/`
-- Use the installable `robotic_arm` package for the existing PyBullet scene, target validation, and trajectory stepping. Both apps load `python/.env` through the same typed loader. Use `SERVER_HOST` and `SERVER_PORT` from that file and obtain `ARM_TOKEN` from the process environment.
+- Use the installable `robotic_arm` package for the existing PyBullet scene, target validation, and trajectory stepping. Both apps load `config/.env-common` through the same typed loader. Use `SERVER_HOST`, `SERVER_PORT`, and the single motor channel map from that file; obtain `ARM_TOKEN` from the process environment.
 - Simulator Only stays offline. In synchronized mode, the WebSocket worker negotiates the protocol version and shared motion digest before accepting motion. Arming remains a separate operator action.
 - models/robotic_arm.urdf and models/meshes/
-- config/motor_config.json, config/run-client-windows.bat
-- requirements-client.txt, README_CLIENT.md, VERIFICATION_CLIENT.md and client tests
+- config/.env-common, config/run-client-windows.bat
+- requirements-client.txt, README_CLIENT.md and client tests
 - Keep docs/gui-reference.png relative to the project root.
 - Implement networking in a background worker; require explicit arming, show server rejection and stale status, and never replay queued targets after reconnect.
 
@@ -144,10 +144,10 @@ Optional modeling/rendering packages: `trimesh`, `PyOpenGL`. FreeCAD and Blender
 - Disconnect, watchdog and emergency stop prevent further commanded movement; reconnect does not automatically arm.
 - Recordings can be saved, loaded and replayed; invalid recordings are rejected.
 - Actual motor calibration and safe stop behavior are verified separately on hardware. Compare measured positions against targets when feedback exists; report error and latency without inventing tolerances or measurements.
-- Update README.md with installation, launch, configuration and troubleshooting instructions. Update VERIFICATION.md with tests executed, results, limitations and untested hardware functions. Never claim hardware tests were performed without evidence.
+- Update README.md with installation, launch, configuration and troubleshooting instructions. Never claim hardware tests were performed without evidence.
 
 ## Open decisions and assumptions
-The approved GUI is a visual mockup, not working software. Physical dimensions, CAD files, servo models, supply voltage/current, joint limits, feedback availability, mounting and safe stop behavior are not yet confirmed. PCA9685 and the latest GUI design are approved requirements. CH0–CH5 and address 0x40 are the specified mapping/default address; port 8765, command rate and watchdog timing remain proposed defaults pending validation. Obtain these details before enabling real motion. The implementation must remain usable in simulation and mock modes while these details are pending.
+The approved GUI is a visual mockup, not working software. Physical dimensions, CAD files, servo models, supply voltage/current, joint limits, feedback availability, mounting and safe stop behavior are not yet confirmed. PCA9685 and the latest GUI design are approved requirements. Address 0x40 is the default; each motor's channel is a user-configured distinct value from CH0–CH15. Port 8765, command rate and watchdog timing remain proposed defaults pending validation. Obtain these details before enabling real motion. The implementation must remain usable in simulation and mock modes while these details are pending.
 
 
 ## Documentation and multi-object acceptance update

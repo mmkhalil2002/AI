@@ -2526,8 +2526,7 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     try:
-        path = os.environ.get("ARM_CONFIG")
-        window = Window(load_config(path) if path else load_config())
+        window = Window(load_config())
     except (OSError, ValueError, KeyError, StartupError) as exc:
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1

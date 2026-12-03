@@ -1,19 +1,22 @@
 """Typed deployment configuration shared by both applications."""
 import hashlib
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv.parser import parse_stream
-
 from .profiles import geometry_digest, load_profile
-from .protocol import MOTORS, ROOT, VERSION, number
+from .protocol import MOTORS, ROOT, VERSION, number, read_shared_env
 
-DEFAULT_ENV = Path(__file__).resolve().parents[1] / ".env"
 # Preserve protocol v1 coordinates and existing calibrations. Public directions use
 # the library convention, including clockwise-positive wrist and bend-positive elbow.
 SIGNS = {"M1": 1, "M2": 1, "M3": -1, "M4": 1, "M5": -1}
+DEFAULT_ANGLE_KEYS = {
+    "M1": "BASE_ROTATION_DEFAULT_DEGREES",
+    "M2": "SHOULDER_DEFAULT_DEGREES",
+    "M3": "ELBOW_DEFAULT_DEGREES",
+    "M4": "WRIST_VERTICAL_DEFAULT_DEGREES",
+    "M5": "WRIST_ROTATION_DEFAULT_DEGREES",
+}
 
 
 @dataclass(frozen=True)
@@ -28,7 +31,6 @@ class Settings:
     speed: float
     angles: tuple[float, ...]
     closure: float
-    address: int
     hardware_verified: bool
     models_dir: Path = ROOT / "robot_lib"
     model_id: str = "amazon_B01LVVEP8K"
@@ -66,7 +68,9 @@ class Settings:
         Return the handshake digest used to detect incompatible motion configuration between hosts.
         """
         geometry = geometry_digest(load_profile(self.models_dir, self.model_id))
-        payload = [VERSION, SIGNS, self.angles, self.closure, self.speed, self.address, calibration,
+        # Motor channels and the PCA9685 address live inside `calibration`; do
+        # not duplicate them in deployment settings or hash a second copy.
+        payload = [VERSION, SIGNS, self.angles, self.closure, self.speed, calibration,
                    geometry, self.terrain_step, self.terrain_margin, self.tag_size, self.tag_margin,
                    "robot_base_table|mm|x-right|y-forward|z-up"]
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -78,24 +82,10 @@ def load_settings(path=None) -> Settings:
     An explicit path takes priority over ROBOT_ENV_PATH. Resolve configured asset directories from
     the repository root.
     """
-    location = Path(path or os.environ.get("ROBOT_ENV_PATH") or DEFAULT_ENV)
-    if not location.is_absolute():
-        raise ValueError("ROBOT_ENV_PATH must be absolute")
-    if not location.is_file():
-        raise ValueError(f"Shared configuration file is missing: {location}")
-    values = {}
-    with location.open(encoding="utf-8-sig") as source:
-        for binding in parse_stream(source):
-            if binding.error:
-                raise ValueError(f"Invalid shared configuration syntax at line {binding.original.line}")
-            if binding.key is not None:
-                if binding.key in values:
-                    raise ValueError(f"Duplicate key in shared configuration: {binding.key}")
-                values[binding.key] = binding.value
+    location, values = read_shared_env(path)
     # Keep the connection token out of the shared deployment file.
     if "ARM_TOKEN" in values:
         raise ValueError("Supply ARM_TOKEN through the process environment, outside the shared .env")
-
     def required(key):
         """Return the stripped value of a required key or raise with the config filename."""
         value = values.get(key)
@@ -134,17 +124,16 @@ def load_settings(path=None) -> Settings:
         raise ValueError("SERVER_HOST and SERVER_BIND must be plain host names or IP addresses")
     try:
         port = int(required("SERVER_PORT"))
-        address = int(required("PCA9685_ADDRESS"), 0)
     except ValueError as exc:
-        raise ValueError("Invalid SERVER_PORT or PCA9685_ADDRESS") from exc
-    if not 1 <= port <= 65535 or not 0x40 <= address <= 0x7F:
-        raise ValueError("SERVER_PORT or PCA9685_ADDRESS is out of range")
+        raise ValueError("Invalid SERVER_PORT") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("SERVER_PORT is out of range")
     return Settings(location, choice("CLIENT_DEFAULT_MODE", ("simulator", "synchronized")),
                     choice("SERVER_DEFAULT_MODE", ("mock", "hardware")), host, bind, port,
                     choice("AUTO_SYNC", ("true", "false")) == "true",
                     bounded("DEFAULT_SPEED_PERCENT", 1, 100),
-                    tuple(bounded(f"{name}_DEFAULT_DEGREES", -360, 360) for name in MOTORS[:5]),
-                    bounded("M6_DEFAULT_CLOSURE_PERCENT", 0, 100), address,
+                    tuple(bounded(DEFAULT_ANGLE_KEYS[name], -360, 360) for name in MOTORS[:5]),
+                    bounded("GRIPPER_DEFAULT_CLOSURE_PERCENT", 0, 100),
                     choice("HARDWARE_CALIBRATION_VERIFIED", ("true", "false")) == "true",
                     (ROOT / values.get("ROBOT_MODELS_DIR", "robot_lib")).resolve(),
                     values.get("ROBOT_MODEL_ID", "amazon_B01LVVEP8K"),

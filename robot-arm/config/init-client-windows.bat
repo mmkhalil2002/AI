@@ -41,8 +41,6 @@ if exist "%ARM_CLIENT_ENV%\Scripts\python.exe" (
     )
 )
 
-"%ARM_CLIENT_ENV%\Scripts\python.exe" -m pip install --upgrade pip
-if errorlevel 1 exit /b 1
 "%ARM_CLIENT_ENV%\Scripts\python.exe" -m pip install -r requirements-client.txt
 if errorlevel 1 (
     echo Dependency installation failed. If PyBullet is being built from source, install Visual Studio C++ Build Tools and retry.

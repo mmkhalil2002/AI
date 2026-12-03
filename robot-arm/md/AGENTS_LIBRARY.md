@@ -2,9 +2,11 @@
 
 ## Objective
 
-Implement an installable Python package `robotic_arm` exposing a synchronous `RobotArm` API for both the Windows 11 client with PyBullet and the Raspberry Pi 4/5 Ubuntu 24.04 server with PCA9685. Reuse the existing client/server transport and configuration; inspect their specifications and implementation before integrating. Do not create an incompatible protocol. Generate actual code, tests, pyproject.toml, README_LIBRARY.md and VERIFICATION_LIBRARY.md. This document is a specification, not executable code.
+Implement an installable Python package `robotic_arm` exposing a synchronous `RobotArm` API for both the Windows 11 client with PyBullet and the Raspberry Pi 4/5 Ubuntu 24.04 server with PCA9685. Reuse the existing client/server transport and configuration; inspect their specifications and implementation before integrating. Do not create an incompatible protocol. Generate actual code, tests, pyproject.toml and README_LIBRARY.md. This document is a specification, not executable code.
 
 ## Public motion API
+
+The channel column in the API reference below shows sample defaults only. Runtime channel assignments come from `config/.env-common`; each motor may use any distinct PCA9685 channel from CH0 through CH15.
 
 All directional degree arguments are nonnegative finite real numbers, nominally 0--90 inclusive. They specify absolute displacement from calibrated neutral, not increments from the current position. Zero means neutral. Positive/negative joint directions are defined below. Base movement rotates the entire arm, not Cartesian translation. CW/CCW is viewed from the gripper tip toward the wrist; base left/right is viewed from above relative to the configured forward direction. Calibrate axes to match the simulator.
 
@@ -49,10 +51,10 @@ Gripper percentage is absolute: 0% closure is fully open, 100% closure is fully 
 
 ## Shared `.env` configuration (mandatory)
 
-Ship the following non-secret defaults in one canonical `python/.env`, distributed identically to both machines (not two role-specific files). Both applications and the library use the same typed configuration loader. `start_robot()` automatically reads this file using python-dotenv, resolving the project python directory independently of the current working directory; allow an explicit absolute configuration path for deployments. Never silently substitute another file. Load and validate before backend initialization; reject missing required keys, invalid values, incompatible versions and invalid ranges. Do not silently overwrite values or reload during motion. Explicit constructor mode takes precedence over the corresponding role default; default client mode is simulator-only and server mode is mock. Never automatically select or arm hardware.
+Ship all non-secret deployment settings and motor calibration in one canonical `config/.env-common`, distributed identically to both machines (not two role-specific files). Both applications and the library use the same typed configuration loader. `start_robot()` automatically reads this file using python-dotenv, resolving the repository configuration directory independently of the current working directory; allow an explicit absolute environment-file path for deployments. Never silently substitute another file. Load and validate before backend initialization; reject missing required keys, invalid values, incompatible versions and invalid ranges. Do not silently overwrite values or reload during motion. Explicit constructor mode takes precedence over the corresponding role default; default client mode is simulator-only and server mode is mock. Never automatically select or arm hardware.
 
 ```dotenv
-# Shared non-secret defaults; copy unchanged to client and server python/.env
+# Shared non-secret defaults; copy unchanged to client and server config/.env-common
 ROBOT_CONFIG_VERSION=1
 CLIENT_DEFAULT_MODE=simulator
 SERVER_DEFAULT_MODE=mock
@@ -62,17 +64,22 @@ SERVER_PORT=8765
 AUTO_SYNC=true
 INTEGRITY_CHECK=true
 DEFAULT_SPEED_PERCENT=20
-M1_DEFAULT_DEGREES=0
-M2_DEFAULT_DEGREES=0
-M3_DEFAULT_DEGREES=0
-M4_DEFAULT_DEGREES=0
-M5_DEFAULT_DEGREES=0
-M6_DEFAULT_CLOSURE_PERCENT=0
-PCA9685_ADDRESS=0x40
+BASE_ROTATION_DEFAULT_DEGREES=0
+SHOULDER_DEFAULT_DEGREES=0
+ELBOW_DEFAULT_DEGREES=0
+WRIST_VERTICAL_DEFAULT_DEGREES=0
+WRIST_ROTATION_DEFAULT_DEGREES=0
+GRIPPER_DEFAULT_CLOSURE_PERCENT=0
+BASE_ROTATION_CHANNEL=0
+SHOULDER_CHANNEL=1
+ELBOW_CHANNEL=2
+WRIST_VERTICAL_CHANNEL=3
+WRIST_ROTATION_CHANNEL=4
+GRIPPER_CHANNEL=5
 HARDWARE_CALIBRATION_VERIFIED=false
 ```
 
-The five degree defaults and gripper closure are initial software targets only; they are not measured hardware readings, a verified safe home pose, or instructions to move at startup. Hardware targets remain unknown until safe initialization and operator verification. Speed 20% is a proposed default, subject to calibrated limits. Host/bind loopback is a safe placeholder: configure the actual Pi LAN host and bind before remote operation. Keep credentials outside the shared file. Physical calibration and safe-stop settings must be independently validated on the server; the verification flag alone cannot authorize motion.
+The shared file also defines `MOTOR_MODEL`, `CALIBRATION_ID`, `CALIBRATION_SAFE_STATE`, `PCA9685_ADDRESS`, `PCA9685_FREQUENCY`, `GRIPPER_JAW_TRAVEL_M`, and per-motor named fields for labels, axes, ranges, home/zero, direction, speed, acceleration and `PWM_US`. Use comma-separated triples for axes and either `none` or a comma-separated min,max pulse pair for each motor's PWM endpoints. `HARDWARE_CALIBRATION_VERIFIED` is the single calibration-verification setting and defaults to false. The five degree defaults and gripper closure are initial software targets only; they are not measured hardware readings, a verified safe home pose, or instructions to move at startup. Hardware targets remain unknown until safe initialization and operator verification. Speed 20% is a proposed default, subject to calibrated limits. Host/bind loopback is a safe placeholder: configure the actual Pi LAN host and bind before remote operation. Keep credentials outside the shared file.
 
 AUTO_SYNC applies only when Simulator + Robot is explicitly selected; offline simulation never connects. Integrity checking is mandatory; reject attempts to disable it. Privately compare a canonical versioned digest of shared motion semantics, defaults and relevant configuration during synchronization; do not hash secrets or require identical platform-specific settings. On mismatch block synchronized motion and report an actionable error. Keep routine checks hidden. Update client/server integration specifications and README files to use this shared file rather than separate role-specific defaults. Test loading on both platforms, missing/malformed files, mismatches, role selection, and no physical motion on startup.
 
@@ -99,7 +106,7 @@ Both client and server install the same version of the `robotic_arm` package. Co
 
 ## Server and hardware
 
-PCA9685 default I2C address 0x40; channels CH0--CH5 as above. Pi 4 and Pi 5 physical pins 1 (3.3 V VCC), 3 (GPIO2 SDA), 5 (GPIO3 SCL), 6 (GND). External servo V+ supply must match actual servo ratings and combined current; common ground required. Do not power servos from Pi GPIO power. Use Adafruit ServoKit/PCA9685/Blinka only on the hardware server. Configure PWM frequency and pulse limits per actual servo specifications; PCA9685 frequency is shared across channels. Never assume 500--2500 us is safe. No direct physical PWM access from the GUI client or server transport handler; only the library hardware backend writes PWM.
+PCA9685 address, PWM frequency, calibration and named channel assignments all live in `config/.env-common`. Give each motor a distinct channel from CH0--CH15; channel numbers are not fixed by motor ID. Pi 4 and Pi 5 physical pins 1 (3.3 V VCC), 3 (GPIO2 SDA), 5 (GPIO3 SCL), 6 (GND). External servo V+ supply must match actual servo ratings and combined current; common ground required. Do not power servos from Pi GPIO power. Use Adafruit ServoKit/PCA9685/Blinka only on the hardware server. Configure PWM frequency and pulse limits per actual servo specifications; PCA9685 frequency is shared across channels. Never assume 500--2500 us is safe. No direct physical PWM access from the GUI client or server transport handler; only the library hardware backend writes PWM.
 
 Per motor configuration: channel, neutral servo angle or pulse, direction inversion, signed min/max, pulse endpoints, maximum velocity and acceleration, safe home target. For a conventional 180° servo with centered calibration, servo angle = 90 + signed joint angle (or 90 - signed angle if reversed); use calibrated mapping rather than hardcoding. Gripper uses separately calibrated open/closed endpoints. Hardware remains disabled until all calibration is explicitly verified. Nominal simulation ranges are not physical safety limits. Reject out-of-range, NaN, infinite, boolean and malformed input; do not silently clamp. Server independently validates all commands, ownership, armed state, freshness and limits. Require authenticated control on a trusted network, command IDs, bounded timeouts, heartbeat/watchdog, no automatic rearming after disconnect. Define safe stop behavior for gravity-loaded arm; removing torque may cause collapse. Require physical support and emergency power isolation as appropriate. Never claim PCA9685 provides measured angle or force feedback.
 
@@ -156,7 +163,7 @@ For production, the server constructs one `RobotArm(mode="hardware", config=vali
 ## Deliverables and verification
 
 -   Package modules: `__init__.py`, `arm.py`, `models.py`, `calibration.py`, `backends/` (pybullet, pca9685, mock), `errors.py`; adapt layout to existing repository.
--   `pyproject.toml` with separate optional simulator and Raspberry Pi hardware dependencies (`robotic_arm[simulator]` and `robotic_arm[hardware]`), typed public API, docstrings, example scripts, README_LIBRARY.md and VERIFICATION_LIBRARY.md.
+-   `pyproject.toml` with separate optional simulator and Raspberry Pi hardware dependencies (`robotic_arm[simulator]` and `robotic_arm[hardware]`), typed public API, docstrings, example scripts and README_LIBRARY.md.
 -   Unit tests for all 12 directional/gripper functions, aliases, neutral, absolute semantics, endpoint and midpoint conversion, inverted calibration, invalid input, atomic multi-joint validation, speed limits, mock isolation, and no movement on construction.
 -   Integration tests of server handlers with the mock library backend for synchronization, rejection, disconnect, timeout, duplicate/stale commands, stop, fault reset and explicit rearm. Verify both GUI and server call the common library, Simulator Only sends no hardware commands, and synchronized mode transmits identical canonical targets. Test PyBullet in DIRECT mode using the existing URDF, joint mapping, signs, radians, gripper jaws, collision behavior, and commanded versus simulated positions. Test backend import isolation on both platforms and matching API results across mock and simulator. Update AGENTS_CLIENT.md and AGENTS_SERVER.md integration requirements when implementing, without replacing unrelated requirements. No physical hardware tests by default.
 -   Document exact installation and test commands, actual results and untested items. Do not claim successful physical operation without evidence.

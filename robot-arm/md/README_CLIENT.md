@@ -12,7 +12,7 @@ Install Python 3.11. From the project root in PowerShell:
 The initializer installs the shared package and dependencies from `requirements-client.txt` in an environment outside the checkout.
 
 ## Configuration and launch
-Both apps read the repository’s shared `python/.env` via `robotic_arm`. Configure `SERVER_HOST` and `SERVER_PORT` there, and set `ARM_TOKEN` in the process environment. Use `ROBOT_ENV_PATH` for an alternate absolute configuration path. Joint mapping and limits come from `config/motor_config.json` or the file selected by `ARM_CONFIG`. From the root:
+Both apps read all deployment and motor calibration settings from the repository’s shared `config/.env-common` via `robotic_arm`. Configure `SERVER_HOST`, `SERVER_PORT`, and the named motor settings there, and set `ARM_TOKEN` in the process environment. Use `ROBOT_ENV_PATH` for an alternate absolute environment path. From the root:
 
 ```powershell
 .\config\run-client-windows.bat
@@ -33,4 +33,4 @@ Both apps read the repository’s shared `python/.env` via `robotic_arm`. Config
 - Home, calibration, limits, speed, record/replay, run/pause and stop obey mode and safety restrictions. Actual motor positions are not measured by PCA9685.
 
 ## Troubleshooting and verification
-If PyBullet installation fails, check the Python version and availability of wheels or build tools. If connection fails, check the host, port, firewall, authentication, and server status. The simulator can run offline. See VERIFICATION_CLIENT.md for results covering shape checkboxes, contacts, gripper behavior, synchronization safeguards, and rendering.
+If PyBullet installation fails, check the Python version and availability of wheels or build tools. If connection fails, check the host, port, firewall, authentication, and server status. The simulator can run offline.

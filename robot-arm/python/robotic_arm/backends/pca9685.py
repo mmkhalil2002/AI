@@ -55,14 +55,18 @@ class PCA9685Backend:
         self.applied = applied
 
     def disable(self):
-        """Attempt to disable PWM on all six channels and clear the applied pulse record.
+        """Disable the six configured output channels and clear the applied pulse record.
 
-        Try every channel even if one fails, then propagate the failure.
+        Channel locations come from the motor configuration and may be any unique
+        PCA9685 outputs from 0 through 15. Try every assigned channel even if one
+        fails, then propagate the final failure.
         """
         self.applied = None
         failure = None
-        # Continue disabling the remaining channels if one write fails.
-        for channel in range(6):
+        # Disable only outputs assigned to this arm, preserving unrelated board outputs.
+        channels = sorted({motor["channel"] for motor in self.config["motors"].values()})
+        # Continue attempting the other assigned channels if one write fails.
+        for channel in channels:
             try:
                 self.kit.servo[channel].fraction = None
             except Exception as exc:

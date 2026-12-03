@@ -30,6 +30,5 @@ if ! "$env_dir/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_inf
     printf '%s\n' 'Set ARM_SERVER_ENV to a new path to keep the old environment and create a compatible one.' >&2
     exit 1
 fi
-"$env_dir/bin/python" -m pip install --upgrade pip
 "$env_dir/bin/python" -m pip install -r requirements-server.txt
 printf 'Server environment ready: %s\n' "$env_dir"

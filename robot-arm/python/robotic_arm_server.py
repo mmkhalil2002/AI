@@ -91,8 +91,7 @@ def main():
         raise SystemExit("Set ARM_TOKEN to a shared secret of at least 16 characters")
     try:
         settings = load_settings()
-        config_path = os.environ.get("ARM_CONFIG")
-        config = load_config(config_path) if config_path else load_config()
+        config = load_config(env_path=settings.path)
         watchdog = number(float(os.environ.get("ARM_WATCHDOG", ".5")), .1, 5)
     except (OSError, ValueError, KeyError) as exc:
         raise SystemExit(f"Server configuration: {exc}") from exc

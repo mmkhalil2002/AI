@@ -35,7 +35,7 @@ class RobotArm:
     """Validated, absolute joint targets and explicit startup and safety controls."""
 
     def __init__(self, mode: str = "mock", config: Mapping | None = None, *,
-                 env_path: str | Path | None = None, calibration_path: str | Path | None = None,
+                 env_path: str | Path | None = None,
                  backend=None, synchronization: Synchronization | None = None,
                  settings: Settings | None = None, tracking_factory=None):
         """Store the operating mode and optional injected dependencies for deferred startup.
@@ -47,7 +47,7 @@ class RobotArm:
             raise ValueError("Unknown robot mode")
         self.mode = mode
         self.config = deepcopy(dict(config)) if config is not None else None
-        self.env_path, self.calibration_path = env_path, calibration_path
+        self.env_path = env_path
         self.settings, self.backend = settings, backend
         self.synchronization = synchronization
         self.tracking_factory = tracking_factory
@@ -73,16 +73,12 @@ class RobotArm:
             settings = self.settings or load_settings(self.env_path)
             profile = load_profile(settings.models_dir, settings.model_id)
             if self.config is not None:
-                config = validate_config(self.config)
-            elif self.calibration_path:
-                config = load_config(self.calibration_path)
+                config = validate_config(self.config, env_path=settings.path)
             else:
-                config = load_config()
+                config = load_config(env_path=settings.path)
             # Validate startup and home coordinates before creating or enabling a backend.
             initial = targets(settings.initial_targets(config), config)
             targets(home(config), config)
-            if config["address"] != settings.address:
-                raise ValueError("PCA9685_ADDRESS differs from the calibration")
             if self.mode == "hardware" and (not settings.hardware_verified or config["hardware_validated"] is not True):
                 raise ValueError("Hardware requires verified deployment settings and commissioned calibration")
             if self.mode == "hardware":

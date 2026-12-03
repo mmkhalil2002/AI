@@ -37,4 +37,4 @@ Expose list_object_profiles(), get_object_profile(profile_id), add_object(profil
 - Blue outline appears on press, persists for five seconds after release, clears on timeout; stale timer cannot clear newer selection.
 - Trash works during selection grace period, disables after timeout; only selected instance removed, database unchanged.
 - Physics resumes on release; held objects cannot be deleted; camera observations cannot be dragged/deleted as physical objects.
-- Existing zoom, automatic terrain sizing and robot selection continue to work. Document changes in client/library README and verification report. Do not claim implementation or hardware tests passed until actually executed.
+- Existing zoom, automatic terrain sizing and robot selection continue to work. Document changes in the client/library README. Do not claim implementation or hardware tests passed until actually executed.

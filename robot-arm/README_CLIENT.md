@@ -1,6 +1,6 @@
 # Windows 11 client
 
-For the end-user installer, desktop shortcut, and uninstaller, see the [installation guide](install/README.md#windows-desktop-client).
+For the end-user installer, desktop shortcut, and uninstaller, see the [installation guide](md/install.md).
 
 See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md) for the model menu, object catalog and simulator camera workflow.
 
@@ -28,7 +28,7 @@ While an object is highlighted, a line from the robot base shows its tabletop X 
 
 In **Viewport**, use **Terrain size** beside **Square size** to choose 0.5×, 1×, 1.5×, or 2× the modeled arm length. Side lengths round up to a multiple of 100 mm. If an object would overlap a marker or fall outside the smaller terrain, move it before resizing.
 
-Both apps read `python/.env` through the shared `robotic_arm` library. Edit `SERVER_HOST` and `SERVER_PORT` there or use the connection panel. Set `ARM_TOKEN` in the process environment. Use `ARM_SCHEME=wss` for a TLS server with a trusted certificate. Set `ROBOT_ENV_PATH` for an alternate absolute shared file path and `ARM_CONFIG` for commissioned motor calibration. The peers must match on motion defaults and calibration.
+Both apps read all shared settings and motor calibration from `config/.env-common` through the shared `robotic_arm` library. Edit `SERVER_HOST`, `SERVER_PORT`, the named motor channel variables, and named calibration variables there. Set `ARM_TOKEN` in the process environment. Use `ARM_SCHEME=wss` for a TLS server with a trusted certificate. Set `ROBOT_ENV_PATH` for an alternate absolute shared environment file path. The peers must match on motion defaults and calibration.
 
 Select **Real Robot** in the top bar. With `AUTO_SYNC=true` and a token set, the client starts the connection and checks the peer configuration. Use **Connect** for a manual connection. Right-click **Robot Status** and choose **Arm**, then click **Run**. The same menu provides **Disarm** and **Reset Fault**. **Pause** and **Stop** also disarm the server. An emergency stop latches and requires **Reset Fault** before rearming. Faults, stale responses and disconnects inhibit synchronized movement. Scene edits disarm synchronization when needed and issue no motor targets.
 
