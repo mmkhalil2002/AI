@@ -1,6 +1,6 @@
 ﻿# Shared robotic arm library
 
-`RobotArm` exposes model selection, dimensions, gripper capacity, and simulator tracking and grasp preview. See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md).
+`RobotArm` exposes model selection, dimensions, gripper capacity, and simulator tracking and grasp preview. See [Robot models](../../robot_lib/README.md) and [Object tracking](README_OBJECT_TRACKING.md).
 
 The Windows simulator and Raspberry Pi server use the same `robotic_arm` package. Install from the repository root with `python -m pip install -e .`, or run the platform initializer in `config/` to install the app and its dependencies. The package extras are `.[simulator]` for PyBullet and `.[hardware]` for ServoKit. Qt and WebSocket transport belong to the applications.
 

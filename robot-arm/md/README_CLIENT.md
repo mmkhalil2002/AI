@@ -1,6 +1,6 @@
 # Client README — Windows 11
 
-See the [client specification](AGENTS_CLIENT.md) and [shared library guide](../README_LIBRARY.md).
+See the [client specification](AGENTS_CLIENT.md) and [shared library guide](../python/robotic_arm/README.md).
 
 ## Installation
 Install Python 3.11. From the project root in PowerShell:

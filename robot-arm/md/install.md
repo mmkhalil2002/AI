@@ -23,7 +23,7 @@ sh config/install-ubuntu.sh
 
 The Windows client environment defaults to `%LOCALAPPDATA%/robot-arm/client-env-py311` or `client-env-py312`. The Ubuntu server environment defaults to `${XDG_DATA_HOME:-$HOME/.local/share}/robot-arm/server-env`. Set `ARM_CLIENT_ENV` or `ARM_SERVER_ENV` to select a different location. The installer installs only the runtime modules listed in the matching requirements file into the application's dedicated virtual environment. It does not uninstall packages from system Python or another environment, install development or test tools, upgrade pip, or install system packages. After installation, it checks that the required runtime modules import successfully.
 
-To start the applications after installation, use `config/run-client-windows.bat` on Windows or `sh config/run-server-ubuntu.sh` on Ubuntu. The server requires `ARM_TOKEN` as described in [the server guide](../README_SERVER.md).
+To start the applications after installation, use `config/run-client-windows.bat` on Windows or `sh config/run-server-ubuntu.sh` on Ubuntu. The server requires `ARM_TOKEN` as described in [the server guide](../python/README_SERVER.md).
 
 ## Uninstall
 

@@ -116,7 +116,7 @@ Optional modeling/rendering packages: `trimesh`, `PyOpenGL`. FreeCAD and Blender
 - Simulator Only stays offline. In synchronized mode, the WebSocket worker negotiates the protocol version and shared motion digest before accepting motion. Arming remains a separate operator action.
 - models/robotic_arm.urdf and models/meshes/
 - config/.env-common, config/run-client-windows.bat
-- requirements-client.txt, README_CLIENT.md and client tests
+- requirements-client.txt, python/README_CLIENT.md and client tests
 - Keep docs/gui-reference.png relative to the project root.
 - Implement networking in a background worker; require explicit arming, show server rejection and stale status, and never replay queued targets after reconnect.
 
@@ -151,6 +151,6 @@ The approved GUI is a visual mockup, not working software. Physical dimensions, 
 
 
 ## Documentation and multi-object acceptance update
-- Maintain README.md as the project overview, README_CLIENT.md as the Windows client guide, and README_SERVER.md as the Ubuntu server guide. Keep installation, configuration, launch and troubleshooting instructions synchronized with implemented code.
+- Maintain README.md as the project overview, python/README_CLIENT.md as the Windows client guide, and python/README_SERVER.md as the Ubuntu server guide. Keep installation, configuration, launch and troubleshooting instructions synchronized with implemented code.
 - The GUI reference remains the appearance baseline. Use independent shape checkboxes for direct scene changes and keep the articulated arm and left-control/right-viewport layout.
 - Render a higher-resolution frame after motion settles. Use up to twice the displayed width, with a default cap of 1600 pixels. Downsample the result to soften edges.

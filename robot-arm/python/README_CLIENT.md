@@ -1,8 +1,8 @@
 # Windows 11 client
 
-For the end-user installer, desktop shortcut, and uninstaller, see the [installation guide](md/install.md).
+For the end-user installer, desktop shortcut, and uninstaller, see the [installation guide](../md/install.md).
 
-See [Robot models](README_ROBOT_MODELS.md) and [Object tracking](README_OBJECT_TRACKING.md) for the model menu, object catalog and simulator camera workflow.
+See [Robot models](../robot_lib/README.md) and [Object tracking](robotic_arm/README_OBJECT_TRACKING.md) for the model menu, object catalog and simulator camera workflow.
 
 From any working directory in PowerShell, launch the client with:
 

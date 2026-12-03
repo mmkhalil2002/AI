@@ -2,7 +2,7 @@
 
 ## Objective
 
-Implement an installable Python package `robotic_arm` exposing a synchronous `RobotArm` API for both the Windows 11 client with PyBullet and the Raspberry Pi 4/5 Ubuntu 24.04 server with PCA9685. Reuse the existing client/server transport and configuration; inspect their specifications and implementation before integrating. Do not create an incompatible protocol. Generate actual code, tests, pyproject.toml and README_LIBRARY.md. This document is a specification, not executable code.
+Implement an installable Python package `robotic_arm` exposing a synchronous `RobotArm` API for both the Windows 11 client with PyBullet and the Raspberry Pi 4/5 Ubuntu 24.04 server with PCA9685. Reuse the existing client/server transport and configuration; inspect their specifications and implementation before integrating. Do not create an incompatible protocol. Generate actual code, tests, pyproject.toml and `python/robotic_arm/README.md`. This document is a specification, not executable code.
 
 ## Public motion API
 
@@ -163,7 +163,7 @@ For production, the server constructs one `RobotArm(mode="hardware", config=vali
 ## Deliverables and verification
 
 -   Package modules: `__init__.py`, `arm.py`, `models.py`, `calibration.py`, `backends/` (pybullet, pca9685, mock), `errors.py`; adapt layout to existing repository.
--   `pyproject.toml` with separate optional simulator and Raspberry Pi hardware dependencies (`robotic_arm[simulator]` and `robotic_arm[hardware]`), typed public API, docstrings, example scripts and README_LIBRARY.md.
+-   `pyproject.toml` with separate optional simulator and Raspberry Pi hardware dependencies (`robotic_arm[simulator]` and `robotic_arm[hardware]`), typed public API, docstrings, example scripts and `python/robotic_arm/README.md`.
 -   Unit tests for all 12 directional/gripper functions, aliases, neutral, absolute semantics, endpoint and midpoint conversion, inverted calibration, invalid input, atomic multi-joint validation, speed limits, mock isolation, and no movement on construction.
 -   Integration tests of server handlers with the mock library backend for synchronization, rejection, disconnect, timeout, duplicate/stale commands, stop, fault reset and explicit rearm. Verify both GUI and server call the common library, Simulator Only sends no hardware commands, and synchronized mode transmits identical canonical targets. Test PyBullet in DIRECT mode using the existing URDF, joint mapping, signs, radians, gripper jaws, collision behavior, and commanded versus simulated positions. Test backend import isolation on both platforms and matching API results across mock and simulator. Update AGENTS_CLIENT.md and AGENTS_SERVER.md integration requirements when implementing, without replacing unrelated requirements. No physical hardware tests by default.
 -   Document exact installation and test commands, actual results and untested items. Do not claim successful physical operation without evidence.

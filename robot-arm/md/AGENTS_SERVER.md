@@ -86,7 +86,7 @@ Verify I2C availability, permissions, Blinka support and controller address on t
 - Use the installable `robotic_arm` package for mock and PCA9685 motion and run one watchdog/control loop. Load `SERVER_BIND`, `SERVER_PORT`, `SERVER_DEFAULT_MODE`, and the single motor channel map from `config/.env-common`. Keep `ARM_TOKEN` in the process environment.
 - Report the shared motion digest in the existing version-1 status and hello responses. Require a matching digest in addition to calibration and explicit operator authorization before arming.
 - config/.env-common, config/run-server-ubuntu.sh
-- requirements-server.txt, README_SERVER.md and server tests
+- requirements-server.txt, python/README_SERVER.md and server tests
 - No GUI, PyBullet or Qt dependency.
 - Serialize hardware access in one control loop; use monotonic time for watchdog and trajectory timing.
 - Reject movement unless armed and calibrated; emergency stop is latched. Report accepted targets and applied PWM commands separately from measured angles.
@@ -127,5 +127,5 @@ The approved GUI is a visual mockup, not working software. Physical dimensions, 
 The client provides Simulator Only (default) and Simulator + Robot (explicitly armed). Independent checkboxes add or remove one cube, ball, cylinder, or rectangular block per shape. Scene objects and physics run in the client. The server stays headless with the existing versioned protocol, M1–M6 mapping, validation, watchdog and arming rules. Integration tests must confirm that scene changes send no physical motion targets, offline simulation works, and synchronized movement requires explicit arming. Check real workspace clearance and object positions independently.
 
 ## Documentation and multi-object acceptance update
-- Maintain README.md as the project overview, README_CLIENT.md as the Windows client guide, and README_SERVER.md as the Ubuntu server guide. Keep installation, configuration, launch and troubleshooting instructions synchronized with implemented code.
+- Maintain README.md as the project overview, python/README_CLIENT.md as the Windows client guide, and python/README_SERVER.md as the Ubuntu server guide. Keep installation, configuration, launch and troubleshooting instructions synchronized with implemented code.
 - The GUI reference remains the appearance baseline. Each checkbox directly adds or removes its shape in the client. Test multiple checked shapes and verify that scene changes send no motor targets to the server.
