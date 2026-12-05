@@ -37,4 +37,109 @@ env_python=$env_dir/bin/python
 "$env_python" -c 'import adafruit_servokit, cv2, numpy, websockets.asyncio.server, dotenv.parser'
 
 printf 'Ubuntu server runtime installed in: %s\n' "$env_dir"
-printf '%s\n' 'Start the server with: sh config/run-server-ubuntu.sh'
+
+# Install a systemd unit so the server can start at boot and be managed by systemctl.
+if [ "$(id -u)" -eq 0 ]; then
+    printf '%s\n' 'Run install-ubuntu.sh as the normal server user; it uses sudo only for the systemd unit.' >&2
+    exit 1
+fi
+if ! command -v systemctl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then
+    printf '%s\n' 'systemctl and sudo are required to install the Ubuntu server service.' >&2
+    exit 1
+fi
+
+service_user=$(id -un)
+secret_dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/robot-arm
+secret_file=$secret_dir/server.env
+mkdir -p "$secret_dir"
+chmod 700 "$secret_dir"
+if [ -L "$secret_file" ] || { [ -e "$secret_file" ] && [ ! -f "$secret_file" ]; }; then
+    printf 'Refusing to use a non-regular server secret file: %s\n' "$secret_file" >&2
+    exit 1
+fi
+if [ ! -e "$secret_file" ]; then
+    umask 077
+    if [ -n "${ARM_TOKEN:-}" ]; then
+        case "$ARM_TOKEN" in
+            *[!A-Za-z0-9_-]*)
+                printf '%s\n' 'For the system service, ARM_TOKEN may contain only letters, numbers, underscores, and hyphens.' >&2
+                exit 1
+                ;;
+        esac
+        if [ "${#ARM_TOKEN}" -lt 16 ]; then
+            printf '%s\n' 'ARM_TOKEN must contain at least 16 characters.' >&2
+            exit 1
+        fi
+        printf 'ARM_TOKEN=%s\n' "$ARM_TOKEN" > "$secret_file"
+    else
+        printf '%s\n' '# Add ARM_TOKEN=<shared-secret-of-at-least-16-characters>' > "$secret_file"
+    fi
+fi
+chmod 600 "$secret_file"
+
+# Accept only the simple secret-file format described in the installation guide.
+token_ready=false
+if grep -Eq '^ARM_TOKEN=[A-Za-z0-9_-]{16,}$' "$secret_file"; then
+    token_ready=true
+fi
+
+supplementary_groups=
+for group in i2c video; do
+    if getent group "$group" >/dev/null 2>&1; then
+        if [ -n "$supplementary_groups" ]; then
+            supplementary_groups="$supplementary_groups $group"
+        else
+            supplementary_groups=$group
+        fi
+    fi
+done
+groups_setting=
+if [ -n "$supplementary_groups" ]; then
+    groups_setting="SupplementaryGroups=$supplementary_groups"
+fi
+
+unit_file=$(mktemp)
+trap 'rm -f "$unit_file"' EXIT HUP INT TERM
+cat > "$unit_file" <<EOF
+[Unit]
+Description=Robotic Arm Control Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=$service_user
+WorkingDirectory="$repo_dir"
+Environment="ARM_SERVER_ENV=$env_dir"
+EnvironmentFile="$secret_file"
+$groups_setting
+ExecStart="$env_dir/bin/python" -B "$repo_dir/python/robotic_arm_server.py"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo -v
+sudo install -o root -g root -m 644 "$unit_file" /etc/systemd/system/robot-arm-server.service
+rm -f "$unit_file"
+trap - EXIT HUP INT TERM
+sudo systemctl daemon-reload
+printf '%s\n' 'Installed systemd unit: robot-arm-server.service'
+
+if [ "$token_ready" = true ]; then
+    sudo systemctl enable robot-arm-server.service
+    if sudo systemctl is-active --quiet robot-arm-server.service; then
+        sudo systemctl restart robot-arm-server.service
+    else
+        sudo systemctl start robot-arm-server.service
+    fi
+    printf '%s\n' 'Server service enabled and started.'
+else
+    printf 'Server secret file needs ARM_TOKEN: %s\n' "$secret_file"
+    printf '%s\n' 'Add ARM_TOKEN=<shared-secret-of-at-least-16-characters>, then run:'
+    printf '%s\n' 'sudo systemctl enable --now robot-arm-server.service'
+fi

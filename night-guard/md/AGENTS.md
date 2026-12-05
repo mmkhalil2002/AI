@@ -10,14 +10,21 @@ project_root/
 ├── md/
 │   └── AGENTS.md
 ├── config/
+│   ├── README.md
+│   ├── install-ubuntu.sh
+│   ├── uninstall-ubuntu.sh
+│   ├── update-ubuntu.sh
 │   ├── init-client-ubuntu.sh
-│   ├── init-server-ubuntu.sh
-│   ├── init-client-windows.ps1
-│   ├── init-server-windows.ps1
+│   ├── init-camera-server-ubuntu.sh
+│   ├── init-client-windows.bat
+│   ├── init-camera-server-windows.bat
+│   ├── uninit-client-windows.bat
+│   ├── uninit-camera-server-windows.bat
+│   ├── install-client-windows.bat
 │   ├── run-client-ubuntu.sh
-│   ├── run-server-ubuntu.sh
+│   ├── run-camera-server-ubuntu.sh
 │   ├── run-client-windows.bat
-│   └── run-server-windows.bat
+│   └── run-camera-server-windows.bat
 └── python/
     ├── night_guard_camera_server.py        # Cross-platform server
     ├── night_guard_client.py           # Windows GUI client
@@ -95,30 +102,9 @@ When `WIDTH=0` and `HEIGHT=0` (also the defaults when omitted), query all enable
 - Preserve aspect ratio when resizing. Disabled positions display `Not configured`; offline cameras display `Camera offline`; unavailable server displays a clear connection status. Never freeze the UI during network failure.
 - Leave the sidebar empty for future controls. Stop worker threads and network requests on GUI exit.
 
-## Initialization and dependencies
+## Config scripts
 
-- Keep Python dependencies in the root `requirements.txt`. Each installer installs the dependencies for its own role and platform. Ubuntu setup uses the user Python environment and installs `v4l-utils` for the server and Qt runtime libraries for the desktop client.
-- Use `config/init-client-ubuntu.sh`, `config/init-server-ubuntu.sh`, `config/init-client-windows.ps1`, or `config/init-server-windows.ps1`.
-- Configure inbound TCP for the server video port and outbound TCP for the client's configured destination port. Keep the control port reserved.
-- Preserve existing environment files. Setup installs only application dependencies and firewall tools. Start the server or client separately.
-
-## Run commands (from project root)
-
-Use the matching commands for each machine. Configure camera settings or the client URL before starting the app. Run Windows setup from an elevated prompt. The Ubuntu server launcher enables the system service at boot. Both client launchers and the Windows server launcher start the application on demand.
-
-```bash
-bash config/init-server-ubuntu.sh
-bash config/run-server-ubuntu.sh
-bash config/init-client-ubuntu.sh
-bash config/run-client-ubuntu.sh
-```
-
-```bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\config\init-server-windows.ps1
-config\run-server-windows.bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\config\init-client-windows.ps1
-config\run-client-windows.bat
-```
+The authoritative description of config scripts, including supported commands and platform behavior, is [config/README.md](../config/README.md). Keep script-specific setup, update, removal, service, and firewall instructions there rather than duplicating them in this implementation specification.
 
 ## Acceptance criteria
 - [ ] Supports 1, 2, 3, or 4 USB cameras with OS-appropriate identifiers in `server.env`.
@@ -126,10 +112,9 @@ config\run-client-windows.bat
 - [ ] Windows GUI shows fixed FRONT/BACK/LEFT SIDE/RIGHT SIDE panels in a 2 × 2 layout.
 - [ ] Left control region is reserved for future controls; Zoom and Split/Merge sit beside Connect.
 - [ ] Server and GUI read separate environment files; no combined `.env` required.
-- [ ] `requirements.txt` is at project root; init scripts remain under `config/`.
+- [ ] Python dependency requirements remain at the project root; configuration scripts remain under `config/`.
 - [ ] Reconnects after camera/network interruptions; disabled cameras do not cause errors.
 - [ ] No `captures/` directory and no recording/snapshot functionality.
-- [ ] The four setup entry points install role-specific dependencies and configure the video firewall rule.
 - [ ] Cross-platform server and Windows GUI are tested for syntax/startup; real USB camera operation must be verified on actual hardware.
 
 ## Coding guidance

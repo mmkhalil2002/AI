@@ -8,6 +8,20 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 cd "$repo_dir"
 
+# Remove the systemd service created by install-ubuntu.sh, but keep the user's
+# protected server.env file so its shared secret is not deleted with the app.
+service_file=/etc/systemd/system/robot-arm-server.service
+if [ -f "$service_file" ]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        printf '%s\n' 'sudo is required to remove the installed systemd service.' >&2
+        exit 1
+    fi
+    sudo systemctl disable --now robot-arm-server.service
+    sudo rm -f "$service_file"
+    sudo systemctl daemon-reload
+    printf '%s\n' 'Ubuntu systemd service removed; user server.env was kept.'
+fi
+
 # Match install-ubuntu.sh's default and its supported custom environment path.
 data_home=${XDG_DATA_HOME:-"$HOME/.local/share"}
 env_dir=${ARM_SERVER_ENV:-"$data_home/robot-arm/server-env"}

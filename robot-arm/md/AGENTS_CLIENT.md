@@ -101,11 +101,7 @@ Example server response:
 
 ## Client installation
 
-Use Python 3.11 as the initial compatibility target. Verify package availability on the target machine; PyBullet may require a compatible wheel or build tools.
-
-```powershell
-.\config\init-client-windows.bat
-```
+Keep platform script procedures in `md/install.md`. Use Python 3.11 or 3.12 and verify package availability on the target machine; PyBullet may require a compatible wheel or build tools.
 
 Optional modeling/rendering packages: `trimesh`, `PyOpenGL`. FreeCAD and Blender are optional standalone tools. No dedicated GPU or ROS installation is required for a basic PyBullet implementation.
 
@@ -115,7 +111,7 @@ Optional modeling/rendering packages: `trimesh`, `PyOpenGL`. FreeCAD and Blender
 - Use the installable `robotic_arm` package for the existing PyBullet scene, target validation, and trajectory stepping. Both apps load `config/.env-common` through the same typed loader. Use `SERVER_HOST`, `SERVER_PORT`, and the single motor channel map from that file; obtain `ARM_TOKEN` from the process environment.
 - Simulator Only stays offline. In synchronized mode, the WebSocket worker negotiates the protocol version and shared motion digest before accepting motion. Arming remains a separate operator action.
 - models/robotic_arm.urdf and models/meshes/
-- config/.env-common, config/run-client-windows.bat
+- config/.env-common; platform script behavior is documented in md/install.md
 - requirements-client.txt, python/README_CLIENT.md and client tests
 - Keep docs/gui-reference.png relative to the project root.
 - Implement networking in a background worker; require explicit arming, show server rejection and stale status, and never replay queued targets after reconnect.

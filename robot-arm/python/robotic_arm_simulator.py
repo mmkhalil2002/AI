@@ -195,8 +195,8 @@ class Simulator:
         tags = ((-edge, -edge), (edge, -edge), (edge, edge), (-edge, edge))
         for item in self.objects.values():
             bounds = self.pb.getAABB(item["body"])
-            if not self.footprint_fits(bounds, half, tags, tag_size / 2000):
-                raise ValueError("Move objects away from the new terrain edges and marker positions before resizing")
+            if not self.footprint_fits(bounds, half):
+                raise ValueError("Move objects inside the new terrain edges before resizing")
 
         floor = self.create_surface(half, self.terrain_thickness, self.terrain_top)
         border = max(.055, side_mm * .00006)
@@ -380,19 +380,29 @@ class Simulator:
         tip = self.grasp_tip_position()
         first_pose = descent[0]
         pitch_axes = ("M2", "M3", "M4")
+        center_offset = math.dist(tip[:2], position[:2])
+        object_top = self.pb.getAABB(item["body"])[1][2]
+        # A nearby hand can move laterally at the safe approach height. Near the
+        # tabletop, require tighter centering so the fingers do not sweep through
+        # the object while moving toward the planned descent line.
+        nearby_tolerance = max(.006, span / 2000 + self.arm.settings.open_clearance / 1000)
+        vertically_safe = (tip[2] >= object_top + .002 if center_offset <= .006
+                           else tip[2] >= approach_height)
         already_above = (
             reference["M6"] >= 99
-            and math.dist(tip[:2], position[:2]) <= .006
-            and self.pb.getAABB(item["body"])[1][2] + .002 <= tip[2] < approach_height
+            and center_offset <= nearby_tolerance
+            and vertically_safe
             and abs(sum(reference[name] - first_pose[name] for name in pitch_axes)) <= 8
             and all(abs(reference[name] - first_pose[name]) <= 5 for name in ("M1", "M5"))
         )
         self.grasp_target = key
         try:
             if already_above:
-                height_step = (approach_height - position[2]) / (len(descent) - 1)
-                first_step = min(len(descent) - 1, math.ceil((approach_height - tip[2]) / height_step))
-                descent = descent[first_step:]
+                if tip[2] < approach_height:
+                    height_step = (approach_height - position[2]) / (len(descent) - 1)
+                    first_step = min(len(descent) - 1,
+                                     math.ceil((approach_height - tip[2]) / height_step))
+                    descent = descent[first_step:]
             else:
                 retract = self.grasp_retraction_pose(approach_height, tip)
                 if retract is not None:
@@ -420,7 +430,12 @@ class Simulator:
                 "grasp_width_mm": span, "lift_mm": (lifted_position[2] - position[2]) * 1000}
 
     def selected_object_in_grasp_range(self):
-        item = self.objects.get(self.selected_object)
+        """Report whether the selected object has a feasible grasp plan."""
+        return self.object_in_grasp_range(self.selected_object)
+
+    def object_in_grasp_range(self, instance):
+        """Report whether a catalog object has a feasible grasp plan."""
+        item = self.objects.get(instance)
         if self.legacy or self.arm.fault or self.grasp or not item or "profile_id" not in item:
             return False
         position, orientation = self.pb.getBasePositionAndOrientation(item["body"])
@@ -430,6 +445,24 @@ class Simulator:
         except MotionError:
             return False
         return True
+
+    def object_near_gripper(self, instance):
+        """Report whether the gripper is horizontally and vertically close to an object."""
+        item = self.objects.get(instance)
+        if item is None:
+            return False
+        x, y, z = self.grasp_tip_position()
+        low, high = self.pb.getAABB(item["body"])
+        gap_x = max(low[0] - x, x - high[0], 0)
+        gap_y = max(low[1] - y, y - high[1], 0)
+        # Keep both the visual cue and Grab trigger for objects within 10 mm
+        # horizontally and no more than 50 mm above the object's top.
+        return math.hypot(gap_x, gap_y) <= .01 and low[2] <= z <= high[2] + .05
+
+    def selected_object_near_gripper(self):
+        """Report whether the selected object is close and has a feasible grasp plan."""
+        return (self.object_near_gripper(self.selected_object)
+                and self.selected_object_in_grasp_range())
 
     def plan_catalog_grasp(self, dimensions, position, orientation, *, shape=None, guide=False, reference=None):
         if shape in ("Cube", "Block"):
@@ -553,8 +586,22 @@ class Simulator:
                             return path
                         paths.append(path)
         if paths:
-            return min(paths, key=lambda path: sum(abs(angle - reference[name])
-                                                   for name, angle in path[0].items()))
+            # Prefer the feasible grasp path that turns the base least from its
+            # current heading. This prevents an unnecessary sweep around the
+            # object when the gripper is already close. Use total joint travel
+            # to choose between paths with equally small base turns.
+            def total_joint_travel(path):
+                previous = reference
+                travel = 0
+                for waypoint in path:
+                    travel += sum(abs(waypoint[name] - previous[name]) for name in waypoint)
+                    previous = waypoint
+                return travel
+
+            return min(paths, key=lambda path: (
+                abs(path[0]["M1"] - reference["M1"]),
+                total_joint_travel(path),
+            ))
         raise MotionError("Straight-down approach exceeds the modeled joint limits")
 
     def grasp_waypoint(self, xy, height, base, roll, direction, bend, tool_pitch):
@@ -719,7 +766,7 @@ class Simulator:
                                        self.pb.getQuaternionFromEuler([math.radians(x) for x in rotation]))
         if not self.valid_object_position(body, object_id):
             self.pb.removeBody(body)
-            raise ValueError("Object is outside the tabletop or overlaps the floor, arm, markers or another object")
+            raise ValueError("Object is outside the tabletop or overlaps the floor, arm or another object")
         self.pb.changeDynamics(body, -1, lateralFriction=friction)
         if object_id is None:
             object_id, self.next_object = self.next_object, self.next_object + 1
@@ -735,19 +782,17 @@ class Simulator:
         half = self.side_mm / 2000
         occupied = [self.pb.getAABB(self.robot, -1)]
         occupied.extend(self.pb.getAABB(other) for other in other_bodies)
-        return (self.footprint_fits(bounds, half, self.tags_mm, self.tag_size_mm / 2000)
+        return (self.footprint_fits(bounds, half)
                 and not (bounds[0][2] < -.002 or isinstance(object_id, str) and self.pb.getClosestPoints(body, self.robot, 0)
                 or any(
                 all(bounds[0][i] < high[i] and bounds[1][i] > low[i] for i in range(3))
                 for low, high in occupied)))
 
     @staticmethod
-    def footprint_fits(bounds, half, tags, tag_radius):
+    def footprint_fits(bounds, half):
+        """Check only the tabletop boundary; the visual floor markers are not obstacles."""
         low, high = bounds
-        return (all(low[i] >= -half and high[i] <= half for i in (0, 1))
-                and not any(all(low[i] < coordinate / 1000 + tag_radius
-                                and high[i] > coordinate / 1000 - tag_radius
-                                for i, coordinate in enumerate(marker)) for marker in tags))
+        return all(low[i] >= -half and high[i] <= half for i in (0, 1))
 
     def select_instance(self, instance):
         if instance is not None and (not isinstance(instance, (str, int)) or instance not in self.objects):
@@ -822,8 +867,7 @@ class Simulator:
         low, _ = bounds
         rest_z = start[2] - low[2] + .001
         recovering = self.dragged_object == instance and (
-            low[2] < -.002 or not self.footprint_fits(bounds, self.side_mm / 2000,
-                                                      self.tags_mm, self.tag_size_mm / 2000)
+            low[2] < -.002 or not self.footprint_fits(bounds, self.side_mm / 2000)
         )
         # Off-terrain drags enter at the first valid landing position.
         count = 1 if recovering else max(1, math.ceil(math.dist(start[:2], (x, y)) / .004))

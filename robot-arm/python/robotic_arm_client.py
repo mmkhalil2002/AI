@@ -117,7 +117,7 @@ BUTTON_HELP = {
     "Replay": "Load a saved motion recording. Press F5 to play it.",
     "Help": "Show camera, scene objects, and robot connection instructions.",
     "Exit": "Close the robotic arm client.",
-    "Game": "Start or restart the pickup game.",
+    "Game": "Start a pickup game, or cancel the active game.",
     "Orbit": "Drag the viewport to rotate the camera around the arm.",
     "Pan": "Drag the floor and robot together left, right, up, or down in the viewport.",
     "Zoom in": "Move the camera closer.",
@@ -158,6 +158,25 @@ HEADER_ICONS = {
 }
 
 
+def front_view_icon():
+    """Draw a clear framed F icon for the front orthographic camera view."""
+    image = QtGui.QPixmap(24, 24)
+    image.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(image)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtGui.QPen(QtGui.QColor("#8ad7ff"), 1.8))
+    painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(QtCore.QRectF(2, 2, 20, 20), 3, 3)
+    font = painter.font()
+    font.setBold(True)
+    font.setPixelSize(15)
+    painter.setFont(font)
+    painter.setPen(QtGui.QColor("white"))
+    painter.drawText(QtCore.QRectF(2, 1, 20, 21), QtCore.Qt.AlignmentFlag.AlignCenter, "F")
+    painter.end()
+    return QtGui.QIcon(image)
+
+
 def describe_button(widget, label, description=None):
     widget.setText(VIEWPORT_SYMBOLS.get(label, label))
     tooltip = description if description is not None else BUTTON_HELP[label]
@@ -165,6 +184,10 @@ def describe_button(widget, label, description=None):
         widget.setAccessibleName(label)
         widget.setProperty("viewportTool", True)
         tooltip = f"{label}. {tooltip}"
+        if label == "Front":
+            widget.setText("")
+            widget.setIcon(front_view_icon())
+            widget.setIconSize(QtCore.QSize(22, 22))
     if label in HEADER_ICONS:
         widget.setText("")
         widget.setAccessibleName(label)
@@ -352,6 +375,8 @@ class Viewport(Qt.QLabel):
         self.camera_moved = False
         self.scene = None
         self.object_editable = lambda: False
+        self.grab_available = lambda: False
+        self.pickup_candidate = lambda simulator: None
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setAcceptDrops(True)
         self.frame_target = [-.08, -.07, .36]
@@ -384,11 +409,11 @@ class Viewport(Qt.QLabel):
         if name == "Reset":
             self.reset()
         elif name in ("Front", "Side", "Top"):
-            self.orbit_rotation = np.eye(3)
+            # Change the viewing direction while retaining the user's current
+            # X/Y/Z orbit rotation and camera target.
             self.yaw, self.pitch = {"Front": (0, -5), "Side": (90, -5), "Top": (0, -90)}[name]
             if name == "Top":
-                # Center on the terrain so height differences do not skew the arm's heading.
-                self.target[:2] = [0, 0]
+                # Zoom out only when needed to fit the terrain in the top view.
                 self.distance = max(self.distance, self.top_distance)
         elif name in ("Orbit", "Pan"):
             self.mode = None if self.mode == name else name
@@ -418,11 +443,16 @@ class Viewport(Qt.QLabel):
                         for object_id, item in simulator.objects.items())
         observed = tuple((body, simulator.pb.getBasePositionAndOrientation(body)[0])
                          for body, _ in simulator.observation_bodies.values())
-        coordinate_color = self.selected_coordinate_color(simulator, time.monotonic())
+        now = time.monotonic()
+        coordinate_color = self.selected_coordinate_color(simulator, now)
+        # Show the nearby-object cue as soon as a grasp candidate is detected;
+        # selection and the Grab button's enabled state are not prerequisites.
+        pickup_target = self.pickup_candidate(simulator) if self.object_editable() else None
+        pickup_color = ("#55ff91" if int(now * 3) % 2 == 0 else "#34a85e") if pickup_target else None
         scene = (self.width(), self.height(), self.frame_width, self.yaw, self.pitch, self.distance, tuple(self.target),
                  tuple(round(angle, 1) for angle in angles.values()), objects, observed, self.show_joints,
                  simulator.side_mm, simulator.floor_color, simulator.floor_checkerboard, simulator.floor_square_size,
-                 simulator.selected_object, coordinate_color)
+                 simulator.selected_object, coordinate_color, pickup_target, pickup_color)
         if scene == self.last_frame_key:
             return
         width = self.frame_width
@@ -444,11 +474,19 @@ class Viewport(Qt.QLabel):
             padded = np.pad(mask, 1)
             outline = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
             pixels[outline & ~mask, :3] = (22, 139, 255)
+        if pickup_target in simulator.objects:
+            candidate = simulator.objects[pickup_target]
+            mask = (ids >= 0) & (body_ids == candidate["body"])
+            padded = np.pad(mask, 1)
+            outline = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+            rgb = QtGui.QColor(pickup_color).getRgb()[:3]
+            pixels[outline & ~mask, :3] = rgb
         image = QtGui.QImage(pixels.data, width, height, width * 4, QtGui.QImage.Format.Format_RGBA8888)
         pixmap = QtGui.QPixmap.fromImage(image).scaled(self.size(),
                  QtCore.Qt.AspectRatioMode.IgnoreAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation)
         occluders = (ids >= 0) & (body_ids != simulator.floor) & (body_ids != simulator.backdrop)
-        self.draw_annotations(pixmap, simulator, view, projection, coordinate_color, occluders)
+        self.draw_annotations(pixmap, simulator, view, projection, coordinate_color, occluders,
+                              pickup_target, pickup_color)
         self.setPixmap(pixmap)
         self.last_frame_key = scene
 
@@ -481,11 +519,13 @@ class Viewport(Qt.QLabel):
         pixels[mask, :3] = (1 - opacity) * pixels[mask, :3] + opacity * np.array([235, 24, 39])
 
     def selected_coordinate_color(self, simulator, now):
-        if self.object_editable() and simulator.selected_object_in_grasp_range():
+        if (self.object_editable() and self.grab_available()
+                and simulator.selected_object_near_gripper()):
             return "#55ff91" if int(now * 3) % 2 == 0 else "#34a85e"
         return "#8ad7ff"
 
-    def draw_annotations(self, pixmap, simulator, view, projection, coordinate_color, occluders):
+    def draw_annotations(self, pixmap, simulator, view, projection, coordinate_color, occluders,
+                         pickup_target, pickup_color):
         transform = np.reshape(projection, (4, 4), order="F") @ np.reshape(view, (4, 4), order="F")
         font = self.font()
         font.setPixelSize(12)
@@ -509,11 +549,14 @@ class Viewport(Qt.QLabel):
         painter.drawPixmap(0, 0, terrain)
         if self.show_joints:
             self.draw_joint_labels(painter, pixmap.size(), simulator.joint_anchors(), transform)
-        selected = simulator.objects.get(simulator.selected_object)
-        if selected:
-            position, _ = simulator.pb.getBasePositionAndOrientation(selected["body"])
+        coordinate_target = (pickup_target if pickup_target is not None
+                             else simulator.selected_object)
+        target = simulator.objects.get(coordinate_target)
+        if target:
+            position, _ = simulator.pb.getBasePositionAndOrientation(target["body"])
+            color = pickup_color if pickup_target is not None else coordinate_color
             self.draw_selected_coordinates(painter, pixmap.size(), transform, position,
-                                           simulator.terrain_top, coordinate_color)
+                                           simulator.terrain_top, color)
         painter.end()
 
     def draw_selected_coordinates(self, painter, size, transform, position, top, color):
@@ -523,7 +566,7 @@ class Viewport(Qt.QLabel):
             return
         start, end = (QtCore.QPointF((1 + point[0] / point[3]) * size.width() / 2,
                                     (1 - point[1] / point[3]) * size.height() / 2) for point in clipped)
-        painter.setPen(QtGui.QPen(QtGui.QColor("#8ad7ff"), 1.5, QtCore.Qt.PenStyle.DashLine))
+        painter.setPen(QtGui.QPen(QtGui.QColor(color), 1.5, QtCore.Qt.PenStyle.DashLine))
         painter.drawLine(start, end)
         label = f"X {x * 1000:.1f} mm   Y {y * 1000:.1f} mm"
         width = painter.fontMetrics().horizontalAdvance(label) + 14
@@ -540,30 +583,38 @@ class Viewport(Qt.QLabel):
         corners = [transform @ (x, y, top, 1) for x, y in
                    ((-half, -half), (half, -half), (half, half), (-half, half))]
         center = QtCore.QPointF(size.width() / 2, size.height() / 2)
-        text = f"{side_mm:g} mm"
-        width = painter.fontMetrics().horizontalAdvance(text) + 8
         yellow = QtGui.QColor("#ffde39")
-        for edge, (first, second) in enumerate(zip(corners, corners[1:] + corners[:1])):
+        label_color = QtGui.QColor("#00e5ff")
+        edge_font = painter.font()
+        edge_font.setPixelSize(18)
+        edge_font.setBold(True)
+        painter.setFont(edge_font)
+        for first, second in zip(corners, corners[1:] + corners[:1]):
             clipped = self.visible_edge(first, second)
             if clipped is None:
                 continue
             start, end = (QtCore.QPointF((1 + p[0] / p[3]) * center.x(), (1 - p[1] / p[3]) * center.y())
                           for p in clipped)
             painter.setPen(QtGui.QPen(yellow, 2.5))
-            direction = end - start
-            length = math.hypot(direction.x(), direction.y())
-            if not self.show_joints or edge == 1 or length <= width + 6:
-                painter.drawLine(start, end)
-                continue
-            anchor = (start + end) / 2
-            gap = direction * (width / (2 * length))
-            painter.drawLine(start, anchor - gap)
-            painter.drawLine(anchor + gap, end)
-            angle = (math.degrees(math.atan2(direction.y(), direction.x())) + 90) % 180 - 90
+            painter.drawLine(start, end)
+            # Show only the measurement number, centered on each terrain edge.
+            label = f"{side_mm:.0f}"
+            edge_angle = math.degrees(math.atan2(end.y() - start.y(), end.x() - start.x()))
+            if edge_angle > 90:
+                edge_angle -= 180
+            elif edge_angle < -90:
+                edge_angle += 180
+            midpoint = QtCore.QPointF((start.x() + end.x()) / 2,
+                                      (start.y() + end.y()) / 2)
+            metrics = painter.fontMetrics()
+            text_width = metrics.horizontalAdvance(label) + 8
+            text_height = metrics.height()
             painter.save()
-            painter.translate(anchor)
-            painter.rotate(angle)
-            painter.drawText(QtCore.QRectF(-width / 2, -10, width, 20), QtCore.Qt.AlignmentFlag.AlignCenter, text)
+            painter.translate(midpoint)
+            painter.rotate(edge_angle)
+            painter.setPen(label_color)
+            text_rect = QtCore.QRectF(-text_width / 2, -text_height / 2, text_width, text_height)
+            painter.drawText(text_rect, QtCore.Qt.AlignmentFlag.AlignCenter, label)
             painter.restore()
 
     @staticmethod
@@ -830,6 +881,10 @@ class Viewport(Qt.QLabel):
                     along_axis = float(self.joint_drag_axis @ (delta.x(), delta.y()))
                     if abs(along_axis) >= .35 * math.hypot(delta.x(), delta.y()):
                         distance = along_axis
+                # Finger motion is less precise than a mouse drag, so scale
+                # touchscreen joint changes down to keep small swipes gradual.
+                if self.touch_id is not None:
+                    distance *= .1
                 self.joint_dragged.emit(self.dragged_joint, distance)
             return
         if self.scene and self.scene.dragged_object is not None:
@@ -923,9 +978,11 @@ class CelebrationBalloons(Qt.QWidget):
 
 
 def game_setup(parent, saved_name, max_objects):
+    """Build a modal game setup form with explicit start and cancel actions."""
     dialog = Qt.QDialog(parent, QtCore.Qt.WindowType.FramelessWindowHint)
     dialog.setWindowTitle("Welcome")
     dialog.setFixedSize(510, 400)
+    dialog.setWindowModality(QtCore.Qt.WindowModality.ApplicationModal)
     dialog.setMask(QtGui.QRegion(dialog.rect(), QtGui.QRegion.RegionType.Ellipse))
     dialog.setStyleSheet("QDialog { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
                          "stop:0 #b7f3ff, stop:0.55 #ece1ff, stop:1 #ffe4aa); }")
@@ -961,26 +1018,24 @@ def game_setup(parent, saved_name, max_objects):
     count.setValue(max_objects)
     count_prompt.setBuddy(count)
     layout.addWidget(count)
-    okay = Qt.QPushButton("Start Gaming")
-    okay.setStyleSheet("font-size: 20px; font-weight: bold; color: #a73b00;")
-    okay.setDefault(True)
-    okay.setEnabled(bool(name.text().strip()))
-    name.textChanged.connect(lambda value: okay.setEnabled(bool(value.strip())))
-    okay.clicked.connect(dialog.accept)
-    cancel = Qt.QPushButton("End Gaming")
+    start = Qt.QPushButton("Start Game")
+    start.setStyleSheet("font-size: 20px; font-weight: bold; color: #a73b00;")
+    start.setDefault(True)
+    start.setEnabled(bool(name.text().strip()))
+    name.textChanged.connect(lambda value: start.setEnabled(bool(value.strip())))
+    start.clicked.connect(dialog.accept)
+    cancel = Qt.QPushButton("Cancel Game")
     cancel.setStyleSheet("font-size: 20px; font-weight: bold; color: #5d287d;")
     cancel.setAutoDefault(False)
     cancel.clicked.connect(dialog.reject)
     actions = Qt.QHBoxLayout()
     actions.addStretch()
-    actions.addWidget(okay)
+    actions.addWidget(start)
     actions.addWidget(cancel)
     actions.addStretch()
     layout.addLayout(actions)
     name.setFocus()
-    if dialog.exec() == Qt.QDialog.DialogCode.Accepted:
-        return name.text().strip(), count.value()
-    return None
+    return dialog, name, count
 
 
 class Window(Qt.QMainWindow):
@@ -1009,6 +1064,9 @@ class Window(Qt.QMainWindow):
         self.recording = None
         self.grab_motion = None
         self.game_objects = set()
+        self.game_terrain_before = None
+        self.game_setup_dialog = None
+        self.joint_drag_remainders = dict.fromkeys(MOTORS, 0.0)
         self.ungrab_pending = False
         self.playback = None
         self.paused_offset = None
@@ -1064,7 +1122,7 @@ class Window(Qt.QMainWindow):
         self.game_button.setText("")
         self.game_button.setIcon(self.game_controller_icon())
         self.game_button.setIconSize(QtCore.QSize(30, 24))
-        self.game_button.setAccessibleName("Start or restart gaming")
+        self.game_button.setAccessibleName("Start game")
         exit_button = button(bar, "Exit", self.close)
         header_button_size = self.game_button.sizeHint()
         self.game_button.setFixedSize(header_button_size)
@@ -1086,6 +1144,7 @@ class Window(Qt.QMainWindow):
         self.viewport = Viewport()
         self.viewport.frame_model(self.sim)
         self.viewport.object_editable = self.local_objects
+        self.viewport.pickup_candidate = self.nearby_grab_target
         self.viewport.selection_changed.connect(self.selection_changed)
         self.viewport.selection_released.connect(self.selection_released)
         self.viewport.joint_dragged.connect(self.drag_joint)
@@ -1236,36 +1295,58 @@ class Window(Qt.QMainWindow):
         self.grab_button.setEnabled(can_grab and (bool(self.game_objects) or self.grab_target() is not None))
         self.ungrab_button.setEnabled(self.local_objects() and self.sim.grasp is not None
                                       and not self.paused and not self.latched and not self.ungrab_pending)
-        self.game_button.setEnabled(self.local_objects() and not self.sim.legacy
-                                    and not self.sim.grasp and not self.paused and not self.latched
-                                    and self.recording is None and self.playback is None)
+        can_cancel_game = self.local_objects() and not self.sim.legacy and bool(self.game_objects)
+        can_cancel_setup = self.local_objects() and not self.sim.legacy and self.game_setup_dialog is not None
+        can_start_game = (self.local_objects() and not self.sim.legacy and not self.sim.grasp
+                          and not self.paused and not self.latched
+                          and self.recording is None and self.playback is None)
+        self.game_button.setEnabled(can_cancel_game or can_cancel_setup or can_start_game)
 
     def grab_target(self):
         selected = self.sim.selected_object
         item = self.sim.objects.get(selected)
         if item is not None and "profile_id" in item:
-            if selected in self.game_objects or not self.sim.is_object_held(selected):
+            # Use the same close-and-feasible check as the green proximity cue,
+            # so pressing Grab is enabled exactly when the cue says it is ready.
+            if ((not self.game_objects or selected in self.game_objects)
+                    and not self.sim.is_object_held(selected)
+                    and self.sim.selected_object_near_gripper()):
                 return selected
+        return self.nearby_grab_target()
+
+    def nearby_grab_target(self, simulator=None):
+        """Return the closest feasible object near the gripper, selected or not."""
+        if (not self.local_objects() or self.sim.legacy or self.sim.grasp or self.paused
+                or self.latched or self.recording is not None or self.playback is not None):
             return None
-        if not self.game_objects:
-            return None
-        x, y, z = self.sim.grasp_tip_position()
+        if self.game_objects:
+            instances = tuple(self.game_objects)
+        else:
+            instances = tuple(instance for instance, item in self.sim.objects.items()
+                              if "profile_id" in item)
         candidates = []
-        for instance in self.game_objects:
-            item = self.sim.objects[instance]
-            low, high = self.sim.pb.getAABB(item["body"])
-            gap_x = max(low[0] - x, x - high[0], 0)
-            gap_y = max(low[1] - y, y - high[1], 0)
-            if math.hypot(gap_x, gap_y) <= .025 and low[2] <= z <= high[2] + .12:
-                distance = math.hypot(x - (low[0] + high[0]) / 2, y - (low[1] + high[1]) / 2)
-                candidates.append((distance, instance))
+        for instance in instances:
+            item = self.sim.objects.get(instance)
+            if (item is None or self.sim.is_object_held(instance)
+                    or not self.sim.object_near_gripper(instance)
+                    or not self.sim.object_in_grasp_range(instance)):
+                continue
+            candidates.append((self.game_object_distance(instance), instance))
         if candidates:
-            return min(candidates)[1]
-        if len(self.game_objects) == 1:
-            instance = next(iter(self.game_objects))
-            if self.sim.object_off_terrain(instance):
-                return instance
+            selected = self.sim.selected_object
+            return min(candidates, key=lambda candidate: (
+                candidate[0], candidate[1] != selected, str(candidate[1])))[1]
         return None
+
+    def game_object_distance(self, instance):
+        """Return horizontal gripper-to-object-center distance for a nearby game object."""
+        x, y, _ = self.sim.grasp_tip_position()
+        low, high = self.sim.pb.getAABB(self.sim.objects[instance]["body"])
+        return math.hypot(x - (low[0] + high[0]) / 2, y - (low[1] + high[1]) / 2)
+
+    def game_object_near_gripper(self, instance):
+        """Allow a game pickup only when the gripper is beside and vertically aligned with it."""
+        return self.sim.object_near_gripper(instance)
 
     def ungrab(self):
         if self.ungrab_button.isEnabled():
@@ -1279,7 +1360,11 @@ class Window(Qt.QMainWindow):
             return
         target = self.grab_target()
         if target is None:
-            self.set_status("Tap an object or move the gripper closer to it, then press Grab.", "error")
+            if self.sim.selected_object is not None:
+                message = "Move the gripper close to the selected object, then press Grab."
+            else:
+                message = "Tap an object or move the gripper closer to it, then press Grab."
+            self.set_status(message, "error")
             self.selection_changed()
             return
         self.sim.select_instance(target)
@@ -1307,7 +1392,10 @@ class Window(Qt.QMainWindow):
                 self.finish_game_pickup(instance)
             else:
                 self.set_status(f"Object lifted {complete.value['lift_mm']:.0f} mm.", "success")
-            self.selection_released()
+            # A completed pickup is no longer an active target. Clearing it
+            # removes the proximity flash and its floor-coordinate annotation.
+            self.sim.select_instance(None)
+            self.selection_changed()
         except (MotionError, ValueError) as exc:
             self.cancel_grab()
             self.set_status(str(exc), "error")
@@ -1458,30 +1546,52 @@ class Window(Qt.QMainWindow):
                 for radius in (145, 185) for angle in (math.tau * i / 24 for i in range(24))]
 
     def start_game(self):
+        if self.game_objects:
+            self.cancel_active_game()
+            return
+        if self.game_setup_dialog is not None:
+            self.game_setup_dialog.reject()
+            return
         if not self.game_button.isEnabled():
             return
         preferences = QtCore.QSettings("Robot Arm", "Robotic Arm Control")
-        setup = game_setup(self, preferences.value("playerName", "", type=str), 5)
-        if setup is None:
-            self.cancel_grab()
-            for instance in self.game_objects:
-                self.sim.remove(instance)
-            self.game_objects.clear()
-            if self.sim.tracking:
-                self.sim.tracking.invalidate()
-            self.celebration_timer.stop()
-            self.celebration_voice_timer.stop()
-            self.celebration_animation.stop()
-            if self.speech is not None:
-                self.speech.stop()
-            self.hide_celebration()
-            self.terrain_menu.setEnabled(True)
-            self.selection_changed()
-            self.set_status("Simulator mode.")
+        dialog, name, count = game_setup(self, preferences.value("playerName", "", type=str), 5)
+        self.game_setup_dialog = dialog
+        self.set_game_button_active(True)
+        dialog.accepted.connect(lambda: self.accept_game_setup(dialog, name, count))
+        dialog.rejected.connect(lambda: self.discard_game_setup(dialog))
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        self.update_delete_button()
+
+    def accept_game_setup(self, dialog, name, count):
+        """Save the setup form values and launch the game after the dialog closes."""
+        if self.game_setup_dialog is not dialog:
             return
-        self.player_name, count = setup
-        preferences.setValue("playerName", self.player_name)
+        self.game_setup_dialog = None
+        player_name = name.text().strip()
+        count_value = count.value()
+        QtCore.QSettings("Robot Arm", "Robotic Arm Control").setValue("playerName", player_name)
+        dialog.deleteLater()
+        QtCore.QTimer.singleShot(0, lambda: self.launch_game(player_name, count_value))
+        self.update_delete_button()
+
+    def discard_game_setup(self, dialog):
+        """Close a canceled setup form without changing the normal simulator mode."""
+        if self.game_setup_dialog is dialog:
+            self.game_setup_dialog = None
+            dialog.deleteLater()
+            self.set_game_button_active(False)
+            self.update_delete_button()
+
+    def launch_game(self, player_name, count):
+        """Place the requested number of game objects and enter gaming mode."""
+        self.player_name = player_name or "robot explorer"
         previous = tuple(self.sim.objects)
+        starting_terrain = self.sim.side_mm
+        normal_terrain = (self.game_terrain_before if self.game_objects and self.game_terrain_before is not None
+                          else starting_terrain)
         placed = set()
         try:
             self.sim.resize_terrain(400)
@@ -1511,21 +1621,43 @@ class Window(Qt.QMainWindow):
         except (OSError, RuntimeError, ValueError) as exc:
             for instance in placed:
                 self.sim.remove(instance)
+            if self.sim.side_mm != starting_terrain:
+                self.sim.resize_terrain(starting_terrain)
+            self.set_game_button_active(False)
             self.set_status(str(exc), "error")
             self.refresh_terrain_sizes()
             return
         for instance in previous:
             self.sim.remove(instance)
         self.game_objects = placed
+        self.game_terrain_before = normal_terrain
+        self.set_game_button_active(True)
         self.sim.select_instance(None)
         self.refresh_terrain_sizes()
         self.terrain_menu.setEnabled(False)
-        self.viewport.frame_model(self.sim)
-        self.viewport.action("Top")
+        # The game terrain can be a different size; update its top-view fit
+        # distance without changing the user's current camera pose or rotation.
+        self.viewport.top_distance = self.sim.side_mm / (1800 * math.tan(math.radians(22)))
         self.camera_view.clear()
         self.workspace_view.clear()
         self.selection_changed()
         self.set_status(f"Game started. Objects remaining: {len(placed)}.", "success")
+
+    def cancel_active_game(self):
+        """Stop the active pickup game and return to regular simulator controls."""
+        self.cancel_grab()
+        for instance in tuple(self.game_objects):
+            self.sim.remove(instance)
+        if self.sim.tracking:
+            self.sim.tracking.invalidate()
+        self.celebration_timer.stop()
+        self.celebration_voice_timer.stop()
+        self.celebration_animation.stop()
+        if self.speech is not None:
+            self.speech.stop()
+        self.hide_celebration()
+        self.leave_game_mode()
+        self.set_status("Game cancelled. Simulator mode.")
 
     def finish_game_pickup(self, instance):
         self.sim.remove(instance)
@@ -1534,8 +1666,46 @@ class Window(Qt.QMainWindow):
         remaining = len(self.game_objects)
         message = f"Objects remaining: {remaining}." if remaining else "Round complete. Simulator mode."
         self.set_status(message, "success")
-        self.terrain_menu.setEnabled(not remaining)
         self.celebrate_grab(game=True, game_complete=not remaining)
+        if not remaining:
+            self.leave_game_mode()
+        else:
+            self.terrain_menu.setEnabled(False)
+
+    def leave_game_mode(self):
+        """Restore normal simulator controls and terrain after a game ends."""
+        self.game_objects.clear()
+        self.set_game_button_active(False)
+        self.terrain_menu.setEnabled(True)
+        previous_terrain = self.game_terrain_before
+        self.game_terrain_before = None
+        if previous_terrain is not None and self.sim.side_mm != previous_terrain:
+            self.sim.resize_terrain(previous_terrain)
+            self.refresh_terrain_sizes()
+            self.viewport.top_distance = previous_terrain / (1800 * math.tan(math.radians(22)))
+            self.viewport.frame_model(self.sim)
+            self.camera_view.clear()
+            self.workspace_view.clear()
+            if self.sim.tracking:
+                for key, control in self.camera_settings.items():
+                    control.setValue(round(getattr(self.sim.tracking, key)))
+        self.selection_changed()
+
+    def set_game_button_active(self, active):
+        """Refresh the Game button style to show whether a pickup game is active."""
+        if active:
+            self.game_button.setAccessibleName("Cancel active game")
+            self.game_button.setToolTip("Game active. Click to cancel and return to simulator mode.")
+            self.game_button.setStyleSheet(
+                "QPushButton { background: #35b85a; border-color: #208a40; }"
+                "QPushButton:hover { background: #4dca70; }"
+                "QPushButton:pressed { background: #279b49; }"
+            )
+        else:
+            # An empty widget stylesheet restores the normal yellow app style.
+            self.game_button.setAccessibleName("Start game")
+            self.game_button.setToolTip("Game. Start a pickup game.")
+            self.game_button.setStyleSheet("")
 
     def create_tracking_panel(self):
         dock = self.tracking_dock = Qt.QDockWidget("Object Tracking / Camera Calibration", self)
@@ -1951,8 +2121,11 @@ class Window(Qt.QMainWindow):
         if not self.local_objects() or self.latched or self.paused:
             return
         degrees_per_pixel = {"M2": 1.0, "M3": 1.35}.get(name, .35)
-        value = round(self.goal[name] + degrees_per_pixel * pixels, 1)
-        self.set_motor(name, value)
+        change = degrees_per_pixel * pixels + self.joint_drag_remainders[name]
+        rounded_change = round(change, 1)
+        self.joint_drag_remainders[name] = change - rounded_change
+        if rounded_change:
+            self.set_motor(name, self.goal[name] + rounded_change)
 
     def update_simulation_joint_limits(self, names=("M2", "M3")):
         motors = self.control_config()["motors"]
@@ -2143,6 +2316,7 @@ class Window(Qt.QMainWindow):
             shortcut.activated.connect(callback)
         self.grab_button = button(row, "Grab", self.grab_selected,
                                   description="Grab. Pick up and lift the highlighted simulator object.")
+        self.viewport.grab_available = lambda: self.grab_button.isEnabled()
         self.ungrab_button = button(row, "Ungrab", self.ungrab,
                                     description="Ungrab. Open the gripper and release the held object.")
         for name, control, opened in (("Grab", self.grab_button, False), ("Ungrab", self.ungrab_button, True)):
@@ -2531,7 +2705,8 @@ def main():
         Qt.QMessageBox.critical(None, "Robot configuration error", str(exc))
         return 1
     window.showMaximized()
-    window.start_game()
+    if window.settings.gaming_mode and window.settings.client_mode == "simulator":
+        QtCore.QTimer.singleShot(0, window.start_game)
     return app.exec()
 
 

@@ -85,11 +85,13 @@ class Localizer:
             cv2.cornerSubPix(gray, corners.reshape(4, 1, 2), (3, 3), (-1, -1),
                              (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, .01))
             squares[quadrant] = corners
-        # Map image quadrants to the marker order used by the tabletop profile.
+        # Map each visible image quadrant to the fixed marker ID used by the tabletop profile.
         order = ((False, True), (True, True), (True, False), (False, False))
-        if len(squares) != len(order):
+        visible = [(squares[key], index) for index, key in enumerate(order) if key in squares]
+        if len(visible) < 3:
             return [], None
-        return [squares[key] for key in order], np.arange(4, dtype=np.int32).reshape(-1, 1)
+        return ([corners for corners, _ in visible],
+                np.array([index for _, index in visible], dtype=np.int32).reshape(-1, 1))
 
     @staticmethod
     def cylinder_silhouette(footprint, camera, dimensions):
@@ -171,11 +173,13 @@ class Localizer:
         if ids is not None:
             cv2.aruco.drawDetectedMarkers(overlay, corners, ids)
         tag_view = overlay.copy()
-        if ids is None or sorted(ids.ravel()) != list(self.corners):
+        visible_ids = [] if ids is None else [int(tag) for tag in ids.ravel()]
+        if (len(visible_ids) < 3 or len(set(visible_ids)) != len(visible_ids)
+                or any(tag not in self.corners for tag in visible_ids)):
             markers = "black squares" if self.black_squares else "AprilTags"
-            return overlay, [], {"views": (rgb, tag_view)}, f"Waiting for all four {markers}"
+            return overlay, [], {"views": (rgb, tag_view)}, f"Waiting for at least three of four {markers}"
         points = np.concatenate(corners).reshape(-1, 2).astype(np.float64)
-        world = np.concatenate([self.corners[int(tag)] for tag in ids.ravel()])
+        world = np.concatenate([self.corners[tag] for tag in visible_ids])
         # Calibrate the image-to-table transform separately from the 3D camera pose.
         homography, _ = cv2.findHomography(points, world[:, :2])
         if homography is None or not np.isfinite(homography).all() or np.linalg.matrix_rank(homography) != 3:

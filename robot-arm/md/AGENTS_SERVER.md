@@ -72,20 +72,15 @@ Example server response:
 
 ## Server installation
 
+Keep platform script procedures and systemd service management in `md/install.md`. Verify I2C availability, permissions, Blinka support, and controller address on the actual Pi.
 
-```bash
-sudo apt update
-sudo apt install -y python3-pip python3-venv i2c-tools
-sh config/init-server-ubuntu.sh
-```
-
-Verify I2C availability, permissions, Blinka support and controller address on the actual Pi. Document platform-specific setup. Pin tested package versions in separate requirements files after verification.
+Document hardware-specific requirements. Pin tested package versions in separate requirements files after verification.
 
 ## Server deliverables
 - `python/robotic_arm_server.py` and the shared controller, protocol, and trajectory code under `python/robotic_arm/`
 - Use the installable `robotic_arm` package for mock and PCA9685 motion and run one watchdog/control loop. Load `SERVER_BIND`, `SERVER_PORT`, `SERVER_DEFAULT_MODE`, and the single motor channel map from `config/.env-common`. Keep `ARM_TOKEN` in the process environment.
 - Report the shared motion digest in the existing version-1 status and hello responses. Require a matching digest in addition to calibration and explicit operator authorization before arming.
-- config/.env-common, config/run-server-ubuntu.sh
+- config/.env-common; platform script behavior is documented in md/install.md
 - requirements-server.txt, python/README_SERVER.md and server tests
 - No GUI, PyBullet or Qt dependency.
 - Serialize hardware access in one control loop; use monotonic time for watchdog and trajectory timing.

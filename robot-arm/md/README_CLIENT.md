@@ -2,21 +2,10 @@
 
 See the [client specification](AGENTS_CLIENT.md) and [shared library guide](../python/robotic_arm/README.md).
 
-## Installation
-Install Python 3.11. From the project root in PowerShell:
+For installation, update, launch, and uninstall steps, use the central [installation guide](install.md).
 
-```powershell
-.\config\init-client-windows.bat
-```
-
-The initializer installs the shared package and dependencies from `requirements-client.txt` in an environment outside the checkout.
-
-## Configuration and launch
-Both apps read all deployment and motor calibration settings from the repository’s shared `config/.env-common` via `robotic_arm`. Configure `SERVER_HOST`, `SERVER_PORT`, and the named motor settings there, and set `ARM_TOKEN` in the process environment. Use `ROBOT_ENV_PATH` for an alternate absolute environment path. From the root:
-
-```powershell
-.\config\run-client-windows.bat
-```
+## Configuration
+Both apps read all deployment and motor calibration settings from the repository’s shared `config/.env-common` via `robotic_arm`. Configure `SERVER_HOST`, `SERVER_PORT`, and the named motor settings there, and set `ARM_TOKEN` in the process environment. Use `ROBOT_ENV_PATH` for an alternate absolute environment path.
 
 ## GUI and operation
 - Hover over a button to see a short description of its current action.

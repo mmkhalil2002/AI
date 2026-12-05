@@ -4,21 +4,7 @@ The desktop client displays live video from the [Night Guard server](README-serv
 
 ## Setup and startup
 
-From the project root in a Windows Command Prompt:
-
-```bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\config\init-client-windows.ps1
-config\run-client-windows.bat
-```
-
-On Ubuntu 24.04 desktop, run the launcher as the desktop user whenever you want to open Night Guard.
-
-```bash
-bash config/init-client-ubuntu.sh
-bash config/run-client-ubuntu.sh
-```
-
-The initializer regenerates `requirements-client.txt` at the project root and installs the client dependencies from it. Run setup as Administrator if you need it to add the outbound firewall rule. It preserves existing configuration and leaves application startup to you. The client reads `client.env` from beside its Python script.
+See the [config scripts README](../config/README.md) for supported setup and launch commands. The client reads `client.env` from beside its Python script.
 
 ## Client configuration
 
@@ -83,8 +69,6 @@ The toolbar uses bundled inline SVG icons through PySide6.QtSvg. No additional i
 ## Troubleshooting
 
 - **GUI cannot connect:** Confirm the server is running, `SERVER_URL` matches the server's reachable IP/port, the bind address permits LAN access, and the firewall allows the video port.
-
-[Installer and firewall details](../config/README.txt)
 
 ## Verification
 

@@ -104,5 +104,21 @@ if (!$isAdministrator) {
 } else {
     New-NetFirewallRule @rule -DisplayName 'Night Guard client (TCP)' | Out-Null
 }
+
+# Create a client-only desktop shortcut for the current user's desktop.
+$launcher = Join-Path $PSScriptRoot 'run-client-windows.bat'
+$desktop = [Environment]::GetFolderPath('Desktop')
+$shortcutPath = Join-Path $desktop 'Night Guard Client.lnk'
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $env:ComSpec
+$shortcut.Arguments = '/c ""' + $launcher + '""'
+$shortcut.WorkingDirectory = $root
+$shortcut.Description = 'Start the Night Guard camera client'
+$shortcut.IconLocation = "$pythonExe,0"
+$shortcut.WindowStyle = 7
+$shortcut.Save()
+
 Write-Host "Night Guard client setup complete (TCP port $port)."
 Write-Host "Python executable: $pythonExe"
+Write-Host "Desktop shortcut: $shortcutPath"

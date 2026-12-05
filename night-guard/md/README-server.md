@@ -11,32 +11,7 @@ The server captures live video from one to four USB cameras on Ubuntu 24.04 or W
 
 ## Setup and startup
 
-From the project root, run the initializer for your server OS. Before running the launcher, configure the camera mapping and resolution in `python/server.env` as described below. On Windows, use positive dimensions supported by your cameras. Run Windows setup as Administrator to add the inbound firewall rule for LAN clients.
-
-**Ubuntu 24.04**
-
-The Ubuntu run script installs and starts a systemd service and enables it at boot.
-
-```bash
-bash config/init-server-ubuntu.sh
-bash config/run-server-ubuntu.sh
-```
-
-On Ubuntu, run `bash config/restart-server-ubuntu.sh` to stop the existing
-service and any manually launched server from this checkout, then start the
-service again.
-
-Run `bash config/stop-server-ubuntu.sh` to stop both forms of the server while
-keeping the service enabled for the next boot.
-
-**Windows 11 (Command Prompt)**
-
-```bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\config\init-server-windows.ps1
-config\run-server-windows.bat
-```
-
-The initializers regenerate `requirements-server.txt` at the project root and install the server dependencies from it. They preserve existing configuration and leave application startup to you. Ubuntu setup uses the system Python environment. The server reads `server.env` from beside its Python script. `-v` sets logging verbosity (0 for errors, 1 for info, 2 for debug), `-p` overrides the HTTP port, and `-c` sets the reserved control port value.
+See the [config scripts README](../config/README.md) for supported setup and launch commands. Configure camera mapping and resolution in `python/server.env` before starting the server. The server reads that file beside its Python script. `-v` sets logging verbosity (0 for errors, 1 for info, 2 for debug), `-p` overrides the HTTP port, and `-c` sets the reserved control port value.
 
 ## Server configuration
 
@@ -104,8 +79,6 @@ On Linux, set both values to zero to query enabled cameras with `v4l2-ctl` and a
 - **Wrong camera shown:** Confirm the mapping of physical cameras to `/dev/video*` nodes or Windows camera indices.
 - **One camera disconnected:** Other streams continue while the affected camera reports offline and retries automatically.
 - **Slow video:** Request a smaller supported resolution by setting positive `WIDTH` and `HEIGHT` values, or reduce `FPS` or `JPEG_QUALITY`. Verify available USB bandwidth and LAN performance. Both dimensions set to zero select the lowest common supported resolution across enabled cameras on Linux.
-
-[Installer and firewall details](../config/README.txt)
 
 ## Verification
 

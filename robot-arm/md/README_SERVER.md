@@ -2,14 +2,9 @@
 
 The headless server runs on Raspberry Pi 4 or 5. See the [server specification](AGENTS_SERVER.md) and [shared library guide](../python/robotic_arm/README.md).
 
-## Installation
-```bash
-sudo apt update
-sudo apt install -y python3-pip python3-venv i2c-tools
-sh config/init-server-ubuntu.sh
-```
+For installation, updates, launch, systemd service management, and uninstall steps, use the central [installation guide](install.md). See the [full server guide](../python/README_SERVER.md) for hardware and protocol details.
 
-Use `sh config/init-server-ubuntu.sh` to install the requirements and shared `robotic_arm` package. Set `SERVER_BIND`, `SERVER_PORT`, `SERVER_DEFAULT_MODE`, and all motor channels and calibration values in `config/.env-common`. Set `ARM_TOKEN` and any `ARM_WATCHDOG` override in the process environment. Startup defaults to mock and disarmed. Restrict network access to trusted clients. See the [full server guide](../python/README_SERVER.md).
+Set `SERVER_BIND`, `SERVER_PORT`, `SERVER_DEFAULT_MODE`, and all motor channels and calibration values in `config/.env-common`. The server defaults to mock and disarmed. Restrict network access to trusted clients.
 
 ## Wiring and mapping
 | Pi physical pin | PCA9685 |
@@ -32,11 +27,7 @@ Channel values come from `config/.env-common`. Assign each motor a distinct PCA9
 | M5 | Wrist rotation | CH4 |
 | M6 | Gripper | CH5 |
 
-## Launch and operation
-From project root, with mock backend configured:
-```bash
-sh config/run-server-ubuntu.sh
-```
+## Operation
 The authenticated version-1 WebSocket protocol accepts complete M1–M6 targets after motion configuration verification, calibration, and arming. M1–M5 use degrees and M6 uses percent open. The server rejects unsafe, stale, and unauthorized commands. Shape checkboxes change the simulated scene without sending motor targets.
 
 ## Hardware commissioning and troubleshooting

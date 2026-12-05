@@ -1,10 +1,10 @@
 # Object tracking
 
-Re-run `config\init-client-windows.bat` to install OpenCV in an existing client environment, then launch with `config\run-client-windows.bat`. Install one OpenCV wheel per environment. The headless contrib wheel supplies AprilTag support, and PySide6 presents the images.
+For client dependencies and launch steps, see the central [installation guide](../../md/install.md). The headless contrib OpenCV wheel supplies AprilTag support, and PySide6 presents the images.
 
 1. Select **Simulator**, then choose the ROT3U under **Robot Model**. The status shows the 600 × 600 mm tabletop.
 2. Click an **Objects (Simulator)** tile to place a copy. Drag the object on the terrain to move it. Select it and use the trash button to delete the instance. The ordered JSON catalog is read-only during simulation.
-3. Open **Object Tracking / Camera Calibration** to see the rendered RGB image, marker IDs, contours, bounding boxes, centroids and workspace map. Select a numbered stage and click **Capture frame** to inspect one frame from capture through publish. Adjust the distance, tilt and field of view while keeping all four tags visible.
+3. Open **Object Tracking / Camera Calibration** to see the rendered RGB image, marker IDs, contours, bounding boxes, centroids and workspace map. Select a numbered stage and click **Capture frame** to inspect one frame from capture through publish. Adjust the distance, tilt and field of view while keeping at least three of the four markers visible; localization can continue when one marker is covered by an object.
 4. Expand **Calculation Details** for the marker correspondences, homography and homogeneous transform. **Simulator verification** compares valid detections to the nearest same-shape simulator body. The detector receives pixels and catalog dimensions.
 5. **Preview grasp** shows the required jaw opening, approach height and nominal reach. Enter the angle between the object's width axis and the proposed jaw closing axis.
 
@@ -14,7 +14,7 @@ The localizer uses all 16 marker corners and intersects the estimated top-face r
 
 ## USB camera commissioning
 
-Run `config/init-server-ubuntu.sh` to install the dependencies. Start the server in mock mode for camera commissioning. With tracking and synchronization enabled, it starts a USB worker when the configured calibration file exists. Supply a file containing independently measured values.
+For server setup and startup, see the central [installation guide](../../md/install.md). Start the server in mock mode for camera commissioning. With tracking and synchronization enabled, it starts a USB worker when the configured calibration file exists. Supply a file containing independently measured values.
 
 | Field | Value |
 | --- | --- |

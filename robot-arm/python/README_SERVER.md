@@ -1,17 +1,10 @@
 # Raspberry Pi 5 server on Ubuntu 24.04
 
-For the end-user setup and uninstall scripts, see the [installation guide](../md/install.md).
+For installation, updates, launch, the Ubuntu systemd service, and uninstall instructions, see the [installation guide](../md/install.md).
 
 See [Object tracking](robotic_arm/README_OBJECT_TRACKING.md) for USB calibration and WebSocket observations. The included profiles support camera commissioning in mock mode. Physical output remains blocked while verified model geometry is pending.
 
-```bash
-sudo apt install python3-venv i2c-tools
-sh /path/to/robot-arm/config/run-server-ubuntu.sh
-```
-
-The run script initializes the environment on first launch. Run `sh /path/to/robot-arm/config/init-server-ubuntu.sh` to install without starting the server. Setup installs `requirements-server.txt` under `${XDG_DATA_HOME:-$HOME/.local/share}/robot-arm/server-env`. Set `ARM_SERVER_ENV` to use another location or `ARM_PYTHON` to select Python 3.11 or newer.
-
-Set `ARM_TOKEN` in the process environment to a shared secret of at least 16 characters, then run the script above. The shared `config/.env-common` defaults to mock and `127.0.0.1:8765`. It is the single source for named motor channels, travel limits, directions, axes, home/zero positions, speed/acceleration limits, PWM endpoints, PCA9685 address/frequency, and all other shared settings. For remote operation set `SERVER_HOST` and `SERVER_BIND` in the shared file and restrict access with the host firewall. Use `ROBOT_ENV_PATH` for an alternate absolute file path. For TLS, set `ARM_TLS_CERT` and `ARM_TLS_KEY` in the process environment.
+The shared `config/.env-common` defaults to mock and `127.0.0.1:8765`. It is the single source for named motor channels, travel limits, directions, axes, home/zero positions, speed/acceleration limits, PWM endpoints, PCA9685 address/frequency, and all other non-secret settings. For remote operation set `SERVER_HOST` and `SERVER_BIND` in the shared file and restrict access with the host firewall. Use `ROBOT_ENV_PATH` for an alternate absolute file path. Configure `ARM_TOKEN` and optional TLS values as described in the installation guide.
 
 The protocol authenticates a single controlling WebSocket with an Authorization Bearer header. Commands carry `version: 1`, increasing positive `seq` values and a `command`. Commands include `hello`, `status`, `heartbeat`, `arm`, `disarm`, `move`, `stop`, `emergency_stop` and `reset`. An arm request supplies the `calibration` fingerprint and the `motion_digest` returned by `hello`. The hardware backend also requires `initial_pose_confirmed: true`. Every move includes all six targets and `speed_percent` from 1 through 100. Acknowledgments report acceptance, server state, accepted targets, applied PWM or mock positions, and measured-position availability. The watchdog faults and disables output when heartbeats or valid commands stop.
 
