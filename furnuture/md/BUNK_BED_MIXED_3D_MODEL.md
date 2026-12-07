@@ -17,13 +17,11 @@ All dimensions are in cm. Store canonical geometry in meters and convert to cm f
 | Pull-out mattress | المرتبة الإضافية القابلة للسحب | 200 × 150 × 25 |
 | Each of three drawers (W × D × H) | أبعاد كل درج | 55 × 45 × 20 |
 | Trundle compartment | ارتفاع حيز السرير الإضافي | 35 (proposed) |
-| Ladder clear width | عرض السلم | 40 |
-| Ladder inclination from floor | زاوية ميل السلم | 70° |
 | Vertical step spacing | المسافة الرأسية بين الدرجات | 18 nominal |
 | Guardrail above mattress | ارتفاع حاجز الأمان فوق المرتبة | 30 |
 | Lower clear headroom | الخلوص فوق المرتبة السفلية | 95 (target) |
 
-The image specifies mattress sizes, height and ladder dimensions; the remaining dimensions are retained or proposed design parameters. Use three equal 62 cm drawer fronts with 3 cm gaps across the 192 cm usable lower-bed length. Each drawer body is 149 cm deep, with an overall front-to-back envelope of about 155 cm that fits inside the 160 cm outer frame width and corner posts. Widen only the upper mattress to 150 cm; leave the upper support and frame geometry unchanged at 90 cm, giving 30 cm of mattress overhang per side.
+The image specifies mattress sizes and height; the remaining dimensions are retained or proposed design parameters. Use three equal 62 cm drawer fronts with 3 cm gaps across the 192 cm usable lower-bed length. Each drawer body is 149 cm deep, with an overall front-to-back envelope of about 155 cm that fits inside the 160 cm outer frame width and corner posts. Widen only the upper mattress to 150 cm; leave the upper support and frame geometry unchanged at 90 cm, giving 30 cm of mattress overhang per side.
 
 ### Resolve dimensional conflicts explicitly
 
@@ -35,24 +33,22 @@ Use this vertical stack: trundle compartment 0-35; drawer zone 35-55; lower supp
 - Upper and lower beds: royal-blue quilted 200 × 150 cm mattresses. Place two soft blue pillows side-by-side across the head short end of each level.
 - Keep the upper mattress 150 cm wide as requested, while leaving the upper support at 90 cm. The mattress overhangs the support by 30 cm per side. Place the upper guard rails at the mattress edges (150 cm span) so both pillows remain inside the rails; keep the 90 cm deck support unchanged and the outer posts continuous.
 - Use separate natural-wood support slats with visible gaps and central support beams; no solid slab substituted for slats.
-- Guardrails surround the upper bed except the controlled ladder access opening. Measure height from actual mattress top. Verify openings and entrapment risks.
+- Guardrails surround the upper bed without a ladder access opening. Measure height from actual mattress top. Verify openings and entrapment risks.
 - Keep the open space between beds free of solid infill. A restrained light-colored fixed short-end storage fascia may conceal the drawer/trundle mechanism as shown; no short-end drawers, handles or pull-out openings. Do not add decorative end boards above the lower bed.
 - Three equal natural oak/orange wood drawer fronts, realistic grain, beveled edges and curved silver handles. Model actual drawer interiors and slides.
 - Below all drawers, add a light lavender/white quilted spare mattress on a black wheeled platform with a centered silver pull handle. Platform, wheels and mattress move together.
 - Use realistic curved pillow meshes, rounded mattress corners, quilted fabric normal maps, UV-mapped wood grain, roughness and metallic material properties, soft shadows and a clean white studio background. Avoid primitive block-only geometry, flat colors and blue simulation grids.
 - Prefer GLB with named component nodes and PBR materials for Panda3D rendering where supported by the existing viewer. Retain URDF and simplified collision meshes for movement/compatibility. If the current viewer lacks GLB/PBR support, report the gap rather than silently substituting a flat render. Keep visual and collision transforms synchronized.
 
-## Compact inclined ladder
+## Ladder omission
 
-Use simple black metal rails and flat anti-slip metal treads, not wooden treads or bulky stairs. Place at the right short end, shifted toward the front/near corner in the matching guardrail opening, and inclined outward along the bed length so the front drawer and trundle paths remain clear. Keep the ladder rails bolted to the upper deck beam and the bottom on the floor. Provide continuous handholds and a matching upper guardrail access opening. Verify access from floor to deck, including transition over the mattress edge.
-
-For strict visual matching, use four visible ladder treads at the right short end. The model uses 42.5 cm rises between the four treads and an 18 cm final transition to the deck, matching the image callout. The ladder is 40 cm wide and inclined 70 degrees from the floor; horizontal run is 187/tan(70?) ? 68.1 cm. Use 10 cm tread depth.
+This model intentionally has no ladder, access opening, ladder mounting plates, treads, rails, hooks or ladder collision geometry.
 
 ## Movable parts and viewer entry
 
 Coordinate convention: X along bed length (left to right), Y from front toward back, Z upward. Front is negative Y. Maintain existing viewer convention through an explicit transform if different.
 
-Use fixed joints for the frame, slats, lower mattress, lower pillows and ladder. Use prismatic joints along negative Y for the upper mattress and its attached pillows (0.40 m travel), three drawers and trundle. All attached visual nodes move with their parent joint. Drawers start closed; set the trundle display home to 90 cm extended to match the shared reference. Animate with existing generic controls and enforce travel limits.
+Use fixed joints for the frame, slats, lower mattress and lower pillows. Use prismatic joints along negative Y for the upper mattress and its attached pillows (0.40 m travel), three drawers and trundle. All attached visual nodes move with their parent joint. Drawers start closed; set the trundle display home to 90 cm extended to match the shared reference. Animate with existing generic controls and enforce travel limits.
 
 | Joint | English | العربية | Proposed travel |
 |---|---|---|---:|
@@ -62,7 +58,7 @@ Use fixed joints for the frame, slats, lower mattress, lower pillows and ladder.
 | upper_mattress_joint | Upper mattress | المرتبة العلوية | 0-40 cm |
 | trundle_joint | Pull-out bed | السرير الإضافي | 0–160 cm |
 
-Validate travel against frame, ladder, handles and other moving parts; do not allow intersecting geometry. Keep trundle wheels on floor throughout motion. Verify closed and fully open configurations and simultaneous movement; block collisions with a bilingual explanation if necessary.
+Validate travel against the frame, handles and other moving parts; do not allow intersecting geometry. Keep trundle wheels on floor throughout motion. Verify closed and fully open configurations and simultaneous movement; block collisions with a bilingual explanation if necessary.
 
 Register/update the existing SQLite model row with bilingual names (Mixed bunk bed — double upper and lower / سرير بطابقين — علوي فردي وسفلي مزدوج), dimension labels, notes and joint labels. Preserve the existing schema and relative paths; inspect schema before migration and back up existing data. No duplicate model card. Generate the thumbnail from the actual model with the trundle at its 90 cm display home, not from the reference image. The universal viewer must discover this model without a hardcoded branch.
 
@@ -73,11 +69,11 @@ Retain XYZ rotation, zoom, front/back/left/right/top/bottom and perspective view
 ## Package files
 
 - `md/BUNK_BED_MIXED_3D_MODEL.md`
-- `models/bunk-bed-mixed/bunk_bed_mixed.db`
-- `models/bunk-bed-mixed/bunk_bed_mixed.urdf`
-- `models/bunk-bed-mixed/bunk_bed_mixed.glb` (if supported)
-- `models/bunk-bed-mixed/thumbnail.png`
-- `models/bunk-bed-mixed/meshes/`, `textures/`, `reference/design.webp`
+- `models/bed/bunk-bed-mixed/bunk_bed_mixed.db`
+- `models/bed/bunk-bed-mixed/bunk_bed_mixed.urdf`
+- `models/bed/bunk-bed-mixed/bunk_bed_mixed.glb` (if supported)
+- `models/bed/bunk-bed-mixed/thumbnail.png`
+- `models/bed/bunk-bed-mixed/meshes/`, `textures/`, `reference/design.webp`
 
 Keep `config/.common-env`, existing BAT scripts and single `python/model_3d_viewer.py`. No new standalone Python viewer or JSON configuration files.
 
@@ -85,10 +81,14 @@ Keep `config/.common-env`, existing BAT scripts and single `python/model_3d_view
 
 - Compare front, right side, top and perspective renders against reference and dimensional targets; verify actual upper width is 90 cm versus lower 150 cm.
 - Black frame, blue quilted bedding, two pillows at the short end of each level, three wood drawers and pale wheeled trundle are visible and realistic.
-- Upper rails and support slats are connected; ladder is at right short end with correct incline, spacing and access opening.
+- Upper rails and support slats are connected; no ladder or ladder access opening is present.
 - No drawer or trundle obstruction; test each joint independently and together at closed, intermediate and full travel.
 - Verify bounding boxes, actual height, mattress support dimensions, guardrail height, and trundle clearances. Report discrepancies instead of hiding them.
 - Verify database discovery, thumbnail, bilingual switching without mirroring or state reset, fixed panels and printed orthographic views.
 - Preserve other furniture models and existing viewer behavior. Record runtime tests and unresolved issues in `md/VERIFICATION.md`.
 
 All dimensions are visualization targets or provisional geometry. This specification is not a structural design or safety certification. Obtain qualified structural and bunk-bed safety review before manufacturing or use. The revised specification does not itself generate or test 3D assets.
+
+## Ladder removal
+
+The current package intentionally contains no ladder link, ladder joint, ladder collision shapes, ladder meshes, treads, rails, hooks, or mounting plates. The surrounding upper guardrail geometry remains unchanged.

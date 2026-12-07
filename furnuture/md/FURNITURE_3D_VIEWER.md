@@ -28,9 +28,9 @@ The viewer reads this table read-only. Additional model-specific tables are perm
 
 ## Installation and usage
 ```sh
-pip install PySide6 pybullet numpy PyOpenGL
-python python/model_3d_viewer.py models/
-python python/furnature-viewer.py models/example/item.db models/second-example/item.db
+# Windows: config\init_windows.bat then config\run_viewer.bat
+python -m pip install PySide6 pybullet numpy PyOpenGL
+python python/furnature-viewer.py models/
 ```
 
 ## Acceptance tests
@@ -63,7 +63,7 @@ furniture-3d/
     VERIFICATION.md
   requirements.txt
 ```
-No JSON files. All configuration in config/.common-env using plain KEY=VALUE lines, comments and blank lines; never execute the file as code. Resolve project root from the Python file or batch script location. Both batch scripts read the same file; quote paths, preserve exit codes, work from any current directory. install.bat creates a project-local virtual environment and installs requirements; run_viewer.bat uses its interpreter. Proposed keys: MODELS_DIR=models, ROTATION_STEP_DEG=15, ZOOM_FACTOR=1.15, RENDER_QUALITY=high, ANIMATION_MS=350. Validate values and report errors. Scan models automatically at startup; accept additional database files and folders. All documentation belongs in md/.
+No JSON files. All configuration in config/.common-env using plain KEY=VALUE lines, comments and blank lines; never execute the file as code. Resolve project root from the Python file or batch script location. Both batch scripts read the same file; quote paths, preserve exit codes, work from any current directory. install.bat installs requirements into the available system Python interpreter (`py -3` or `python`); run_viewer.bat uses that same interpreter and does not require a project-local virtual environment. Proposed keys: MODELS_DIR=models, ROTATION_STEP_DEG=15, ZOOM_FACTOR=1.15, RENDER_QUALITY=high, ANIMATION_MS=350. Validate values and report errors. Scan models automatically at startup; accept additional database files and folders. All documentation belongs in md/.
 
 ## Required computer graphic art rendering
 The supplied reference is a quality target, not a background or a substitute for geometry. Render actual 3D geometry at every angle. Support beveled meshes, smooth normals, UV-mapped OBJ plus MTL and PNG textures alongside STL collision meshes. Use a generic asset loader and map each visual mesh to its URDF link transform; account for visual origin and scale. PyBullet remains responsible for joint transforms; the OpenGL renderer uses those transforms each frame. Support material base color, roughness, metallic response, normal maps, ambient lighting, key/fill lights, contact shadows, antialiasing and a neutral studio floor. Use perspective and orthographic projection, aspect-correct framing, and depth testing. Keep lighting consistent across views. Use a high-quality actual-model render for thumbnails, never a stock image. Cache textures and meshes; release resources on model switch. Provide quality presets and a clear fallback warning if OpenGL features are unavailable. No model-specific rendering logic in viewer. Target responsive interaction (30 fps goal at 1080p on capable hardware); measure rather than assume.

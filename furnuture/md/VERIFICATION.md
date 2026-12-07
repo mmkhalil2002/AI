@@ -2,7 +2,7 @@
 
 ## Current model package
 
-The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/bunk-bed-mixed/`. It has one database row and five movable joints: three front drawers, one upper mattress slide and one pull-out bed. The upper and lower mattresses are 200 x 150 x 25 cm. The upper support remains 90 cm wide, leaving 30 cm mattress overhang per side per the requested mattress-only widening. To match the shared image, the pull-out bed starts at its 90 cm deployed home. The frame renders at 235 cm; the upper guard is 23 cm above the mattress versus the 30 cm target.
+The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/bed/bunk-bed-mixed/`. It has one database row and five movable joints: three front drawers, one upper mattress slide and one pull-out bed. The upper and lower mattresses are 200 x 150 x 25 cm. The upper support remains 90 cm wide, leaving 30 cm mattress overhang per side per the requested mattress-only widening. To match the shared image, the pull-out bed starts at its 90 cm deployed home. The frame renders at 235 cm; the upper guard is 23 cm above the mattress versus the 30 cm target.
 
 ## Checks completed
 
@@ -24,15 +24,38 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/bu
 | Visible desktop viewer | Relaunched with dimensions at the left of the viewport and view controls at the right |
 | Material overlay | Added a top-bar toggle that swaps the live model viewport for a bilingual material guide and returns to the same model view; includes Amazon category searches for frame, drawer, ladder, deck and hardware materials |
 | Material overlay smoke check | Passed Python compilation and offscreen Qt checks for toggle in/out, Arabic/English relabeling and retaining the selected overlay |
-| Material photo tiles | Replaced color squares with six cropped photos from `assets/material-samples.png` representing steel tube, oak veneer, birch plywood, anti-slip steel, hardwood slats and fasteners |
+| Material photo tiles | Six cropped photos from `assets/material-samples.png` are used as illustrative material-category examples; the updated recommendations specify aluminum-alloy frame, ladder and deck components with stainless-steel hardware. |
 | Build guide | Added separate bilingual Build window with eight frame assembly steps, structural-design limits and a link to CPSC bunk-bed guidance |
 | Build guide smoke check | Passed Python compilation and offscreen Qt checks for separate window visibility, all eight steps, and English/Arabic relabeling while open |
+| Detailed aluminum build-guide update | Superseded by the visual build guide below; the guide does not infer cut lengths, tube sections, wall thicknesses, joining details, or load ratings. |
+| Visual build-guide update | Uses the four accurate progressive 3D frame stages, two stages per page, preserving image aspect ratio and placing dimensions, material and tool labels outside the image. |
+| Guardrail-stage correction | Replaced the visual storyboard so the fourth stage places the three horizontal guardrails on the upper deck perimeter only, with a front-right ladder-access opening. |
+| Build-step detail view | Added per-step zoom dialogs with an enlarged 3D reference, selected tube-profile and fastener visuals, plus the step's tool list. |
+| Frame-connection detail | Updated the no-drill connection board to factory-perforated aluminum L-angle with external corner/gusset/ladder brackets, bolts, washers and nylon-lock nuts through existing holes. |
+| Ladder placement | Aligned the ladder with the existing right-end guardrail access opening, retained equal rung spacing and added a level bottom cross-foot. Runtime visual validation remains pending. |
+| Ladder correction | Updated the straight ladder to match the shared close-up: two compact curved top hooks, one on each side rail; no tall handhold geometry. |
+| Ladder mount | The paired hooks visibly hang over the upper rail. Hook dimensions, the upper rail and any lift-off retainer still require qualified structural and child-safety approval. |
+| Header simplification | Removed the Library, Move and Info header controls; Material, Build, Language and Print remain as icon-only controls. |
+| Viewport resolution | Added configurable 1×/1.5×/2×/3× TinyRenderer supersampling and set the default to `ultra` (3×), with a 2560 × 2048 internal-render cap. Runtime visual/performance validation remains pending. |
+| Category library | Moved the bunk-bed package into `models/bed/`, added `models/dining/` and `models/living/`, and added a top-bar category filter populated from scanned folder names. |
+| Header controls | Replaced the Library, Move and Info text controls with accessible icon-only buttons and retained localized tooltips. |
+| Windows initialization script | Added `config/init_windows.bat` for Windows Python/package setup without a project-local virtual environment. |
+
+## Latest changes
+
+| Check | Result |
+|---|---|
+| Ladder removal | Removed the ladder URDF link, fixed joint, visual geometry, collision geometry, and four ladder-specific mesh/material assets. |
+| Lower side guardrail | Replaced the two lower short-side guard segments with one continuous 1.50 m guardrail, including matching collision geometry. |
+| Separate ladder object | Replaced the ladder image overlay with a separate URDF body assembled from basic rails, rungs, feet and hooks. It renders beside the bed, supports pointer/touch dragging, and uses the existing X/Y/Z toolbar controls with the yellow drag-to-select axis cursor. |
+| Viewport resolution | `ultra` rendering now uses 4× supersampling, with a 3840 × 3072 internal-render cap (previously 3× and 2560 × 2048). Runtime visual/performance validation remains pending. |
 
 ## Unresolved checks
 
 - Desktop viewer launch and visual inspection of the model card and fixed bilingual dimensions.
 - Desktop visual inspection of the updated photo tiles at small window sizes; Amazon search links are constructed in-app but have not been opened or checked for live inventory.
 - Desktop visual inspection of Build window layout and its behavior when changing the interface language while the window is open.
+- Runtime syntax and UI smoke verification for the detailed aluminum build-guide update: the workspace has no `.venv` and the available Windows Python executable could not be launched by the sandbox (`Access is denied`). `git diff --check` passed.
 - Validate drawer/trundle clearances at closed, intermediate and full travel; collision blocking is not implemented.
 - Confirm the 235 cm rendered frame and 23 cm upper guard against the shared reference; the specification target for the guard is 30 cm.
 - Review trundle width and 35 cm compartment clearance with platform and wheel geometry.

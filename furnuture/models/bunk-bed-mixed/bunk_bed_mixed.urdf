@@ -321,16 +321,16 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 -0.5525 2.13" rpy="0 0 0" />
+      <origin xyz="0.98 0 2.13" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/upper_access_guard.obj" scale="1 1.64583 1" />
+        <mesh filename="meshes/upper_end_guard.obj" scale="1 1.5 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 -0.5525 2.13" rpy="0 0 0" />
+      <origin xyz="0.98 0 2.13" rpy="0 0 0" />
       <geometry>
-        <box size="0.05 0.395 0.05" />
+        <box size="0.05 1.5 0.05" />
       </geometry>
     </collision>
     <visual>
@@ -357,19 +357,6 @@
       <origin xyz="0.98 -0.5525 2.325" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.395 0.05" />
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="0.98 0.3975 2.13" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/upper_access_guard.obj" scale="1 2.9375 1" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <collision>
-      <origin xyz="0.98 0.3975 2.13" rpy="0 0 0" />
-      <geometry>
-        <box size="0.05 0.705 0.05" />
       </geometry>
     </collision>
     <visual>
@@ -1020,178 +1007,6 @@
   <joint name="fascias_fixed" type="fixed">
     <parent link="base" />
     <child link="end_fascias" />
-    <origin xyz="0 0 0" rpy="0 0 0" />
-  </joint>
-  <link name="ladder">
-    <inertial>
-      <origin xyz="0 -0.15 0" rpy="0 0 0" />
-      <mass value="12" />
-      <inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1" />
-    </inertial>
-    <visual>
-      <origin xyz="1.37 -0.35 0.935" rpy="0 -0.349066 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_rail.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <collision>
-      <origin xyz="1.37 -0.35 0.935" rpy="0 -0.349066 0" />
-      <geometry>
-        <box size="0.055 0.055 1.99" />
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="1.37 0.05 0.935" rpy="0 -0.349066 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_rail.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <visual>
-      <origin xyz="1.018 -0.35 1.84" rpy="0 0 0" />
-      <geometry>
-        <box size="0.14 0.05 0.065" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <collision>
-      <origin xyz="1.018 -0.35 1.84" rpy="0 0 0" />
-      <geometry>
-        <box size="0.14 0.05 0.065" />
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="1.018 0.05 1.84" rpy="0 0 0" />
-      <geometry>
-        <box size="0.14 0.05 0.065" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <collision>
-      <origin xyz="1.018 0.05 1.84" rpy="0 0 0" />
-      <geometry>
-        <box size="0.14 0.05 0.065" />
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="1.018 -0.381 1.84" rpy="1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.018 0.081 1.84" rpy="-1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <collision>
-      <origin xyz="1.37 0.05 0.935" rpy="0 -0.349066 0" />
-      <geometry>
-        <box size="0.055 0.055 1.99" />
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="1.58600 -0.15 0.340" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_tread.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <visual>
-      <origin xyz="1.43200 -0.15 0.765" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_tread.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <visual>
-      <origin xyz="1.27800 -0.15 1.190" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_tread.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <visual>
-      <origin xyz="1.084 -0.15 1.66" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/ladder_tread.obj" />
-      </geometry>
-      <material name="steel" />
-    </visual>
-    <visual>
-      <origin xyz="1.52470 -0.381 0.510" rpy="1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.52470 0.081 0.510" rpy="-1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.33906 -0.381 1.020" rpy="1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.33906 0.081 1.020" rpy="-1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.15342 -0.381 1.530" rpy="1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <visual>
-      <origin xyz="1.15342 0.081 1.530" rpy="-1.5708 0 0" />
-      <geometry>
-        <cylinder radius="0.012" length="0.006" />
-      </geometry>
-      <material name="silver" />
-    </visual>
-    <collision>
-      <origin xyz="1.58600 -0.15 0.340" rpy="0 0 0" />
-      <geometry>
-        <box size="0.1 0.4 0.025" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="1.43200 -0.15 0.765" rpy="0 0 0" />
-      <geometry>
-        <box size="0.1 0.4 0.025" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="1.27800 -0.15 1.190" rpy="0 0 0" />
-      <geometry>
-        <box size="0.1 0.4 0.025" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="1.084 -0.15 1.66" rpy="0 0 0" />
-      <geometry>
-        <box size="0.1 0.4 0.025" />
-      </geometry>
-    </collision>
-  </link>
-  <joint name="ladder_fixed" type="fixed">
-    <parent link="base" />
-    <child link="ladder" />
     <origin xyz="0 0 0" rpy="0 0 0" />
   </joint>
   <link name="drawer_1">

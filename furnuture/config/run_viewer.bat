@@ -9,10 +9,17 @@ for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%ROOT%\config\.common-env")
 if not defined MODELS_DIR set "MODELS_DIR=models"
 set "MODELS_PATH=%MODELS_DIR%"
 if not "%MODELS_DIR:~1,1%"==":" set "MODELS_PATH=%ROOT%\%MODELS_DIR%"
-if not exist "%ROOT%\.venv\Scripts\python.exe" (
-  echo Virtual environment not found. Run config\install.bat first.
+set "PYTHON_CMD="
+py -3 -c "import sys" >nul 2>&1
+if not errorlevel 1 set "PYTHON_CMD=py -3"
+if not defined PYTHON_CMD (
+  python -c "import sys" >nul 2>&1
+  if not errorlevel 1 set "PYTHON_CMD=python"
+)
+if not defined PYTHON_CMD (
+  echo Python 3 was not found. Install Python 3.12+ and enable Add Python to PATH.
   exit /b 1
 )
-"%ROOT%\.venv\Scripts\python.exe" "%ROOT%\python\furnature-viewer.py" "%MODELS_PATH%"
+%PYTHON_CMD% "%ROOT%\python\furnature-viewer.py" "%MODELS_PATH%"
 exit /b %errorlevel%
 

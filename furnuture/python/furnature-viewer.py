@@ -5,7 +5,7 @@ from urllib.parse import quote_plus
 from pathlib import Path
 from dataclasses import dataclass
 from PySide6.QtCore import Qt, QTimer, QEvent, QSize, QPoint, QUrl
-from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPageSize, QPen, QIcon, QColor, QDesktopServices
+from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPageSize, QPen, QIcon, QColor, QDesktopServices, QTransform
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QSlider, QVBoxLayout, QHBoxLayout, QGridLayout,
     QSplitter, QScrollArea, QFileDialog, QMessageBox, QMenu, QComboBox, QToolBar,
@@ -24,22 +24,22 @@ MATERIAL_TEXT = {
         'button':'Material', 'title':'Material recommendations',
         'intro':'Suggested material palette for the frame, drawers and moving components. Confirm dimensions, load ratings and local requirements before building.',
         'search':'Search Amazon', 'note':'Amazon search link only. Check grade, dimensions, seller and load rating before purchase.',
-        'frame':'Main frame', 'frame_spec':'Welded mild-steel square tube with a matte charcoal powder-coat finish. Have tube size and wall thickness engineered for intended loads.',
+        'frame':'Main frame', 'frame_spec':'Factory-perforated structural aluminum L-angle with external corner and gusset plates. Use its existing hole pattern with bolts, washers and nylon-lock nuts; do not drill the bars. An engineer must specify the angle section, hole pattern, brackets and intended loads.',
         'front':'Drawer fronts', 'front_spec':'18 mm oak-veneered cabinet plywood with sealed edges and a clear water-based finish.',
         'box':'Drawer boxes', 'box_spec':'12 mm birch plywood sides with 6 mm plywood bottoms; select runners to fit the actual drawer depth and load.',
-        'ladder':'Ladder and supports', 'ladder_spec':'Steel tube or formed steel with securely fixed anti-slip treads and rated frame fasteners.',
-        'deck':'Bed deck / slats', 'deck_spec':'Kiln-dried hardwood slats or structural plywood with ventilation gaps, sized for the span and load.',
-        'hardware':'Fasteners and finish', 'hardware_spec':'Structural bolts and washers sized for the frame; powder-coat steel and seal cut wood edges.'
+        'ladder':'Ladder and supports', 'ladder_spec':'Simple straight aluminum ladder with slim aluminum-colored rails, dark anti-slip treads and two compact dark curved hooks—one above each side rail—matching the shared ladder reference. The hook, upper rail and any safety retainer must be engineered and approved together.',
+        'deck':'Bed deck / slats', 'deck_spec':'Ventilated aluminum slats or an engineered aluminum deck system, sized and spaced by the approved structural drawing.',
+        'hardware':'Fasteners and finish', 'hardware_spec':'Stainless bolts, washers, nylon-lock nuts and external corner/gusset brackets matched to the factory hole pattern; use an anodized or durable powder-coat finish.'
     },
     'ar': {
         'button':'\u0627\u0644\u0645\u0648\u0627\u062f', 'title':'\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0627\u0644\u0645\u0648\u0627\u062f',
         'intro':'\u0645\u0648\u0627\u062f \u0645\u0642\u062a\u0631\u062d\u0629 \u0644\u0644\u0647\u064a\u0643\u0644 \u0648\u0627\u0644\u0623\u062f\u0631\u0627\u062c \u0648\u0627\u0644\u0623\u062c\u0632\u0627\u0621 \u0627\u0644\u0645\u062a\u062d\u0631\u0643\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0623\u0628\u0639\u0627\u062f \u0648\u062a\u062d\u0645\u0644 \u0627\u0644\u0623\u062d\u0645\u0627\u0644 \u0648\u0627\u0644\u0645\u062a\u0637\u0644\u0628\u0627\u062a \u0627\u0644\u0645\u062d\u0644\u064a\u0629 \u0642\u0628\u0644 \u0627\u0644\u062a\u0646\u0641\u064a\u0630.',
         'search':'\u0628\u062d\u062b \u0641\u064a Amazon', 'note':'\u0631\u0627\u0628\u0637 \u0628\u062d\u062b \u0641\u0642\u0637. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062c\u0648\u062f\u0629 \u0648\u0627\u0644\u0645\u0642\u0627\u0633\u0627\u062a \u0648\u0627\u0644\u0628\u0627\u0626\u0639 \u0648\u062a\u062d\u0645\u0644 \u0627\u0644\u0623\u062d\u0645\u0627\u0644 \u0642\u0628\u0644 \u0627\u0644\u0634\u0631\u0627\u0621.',
-        'frame':'\u0627\u0644\u0647\u064a\u0643\u0644 \u0627\u0644\u0631\u0626\u064a\u0633\u064a', 'frame_spec':'\u0623\u0646\u0628\u0648\u0628 \u0645\u0631\u0628\u0639 \u0645\u0646 \u0627\u0644\u062d\u062f\u064a\u062f \u0627\u0644\u0645\u0644\u062d\u0648\u0645 \u0645\u0639 \u0637\u0644\u0627\u0621 \u0628\u0648\u062f\u0631\u0629 \u0641\u062d\u0645\u064a. \u064a\u062d\u062f\u062f \u0645\u0647\u0646\u062f\u0633 \u0645\u0642\u0627\u0633 \u0627\u0644\u0623\u0646\u0628\u0648\u0628 \u0648\u0633\u0645\u0643 \u0627\u0644\u062c\u062f\u0627\u0631 \u0628\u062d\u0633\u0628 \u0627\u0644\u0623\u062d\u0645\u0627\u0644.',
+        'frame':'\u0627\u0644\u0647\u064a\u0643\u0644 \u0627\u0644\u0631\u0626\u064a\u0633\u064a', 'frame_spec':'\u0623\u0646\u0628\u0648\u0628 \u0645\u0646 \u0633\u0628\u064a\u0643\u0629 \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0647\u064a\u0643\u0644\u064a\u0629 \u0628\u062a\u0634\u0637\u064a\u0628 \u0628\u0648\u062f\u0631\u0629 \u0623\u0648 \u0623\u0646\u0648\u062f\u0629. \u064a\u062d\u062f\u062f \u0645\u0647\u0646\u062f\u0633 \u0645\u0624\u0647\u0644 \u0627\u0644\u0633\u0628\u064a\u0643\u0629 \u0648\u0645\u0642\u0637\u0639 \u0627\u0644\u0623\u0646\u0628\u0648\u0628 \u0648\u0633\u0645\u0643\u0647 \u0648\u0627\u0644\u0648\u0635\u0644\u0627\u062a \u0648\u0627\u0644\u0623\u062d\u0645\u0627\u0644.',
         'front':'\u0648\u0627\u062c\u0647\u0627\u062a \u0627\u0644\u0623\u062f\u0631\u0627\u062c', 'front_spec':'\u062e\u0634\u0628 \u0631\u0642\u0627\u0626\u0642 \u062e\u0632\u0627\u0626\u0646 \u0628\u0642\u0634\u0631 \u0633\u0646\u062f\u064a\u0627\u0646 \u0633\u0645\u0643 18 \u0645\u0645\u060c \u0645\u0639 \u062d\u0648\u0627\u0641 \u0645\u062d\u0643\u0645\u0629 \u0648\u0637\u0644\u0627\u0621 \u0645\u0627\u0626\u064a \u0634\u0641\u0627\u0641.',
         'box':'\u0635\u0646\u0627\u062f\u064a\u0642 \u0627\u0644\u0623\u062f\u0631\u0627\u062c', 'box_spec':'\u062c\u0648\u0627\u0646\u0628 \u062e\u0634\u0628 \u0628\u0631\u0642\u064a\u0642 \u0633\u0645\u0643 12 \u0645\u0645 \u0648\u0642\u0627\u0639 6 \u0645\u0645. \u0627\u062e\u062a\u0631 \u0645\u0646\u0632\u0644\u0642\u0627\u062a \u062a\u0646\u0627\u0633\u0628 \u0627\u0644\u0639\u0645\u0642 \u0648\u0627\u0644\u062d\u0645\u0644 \u0627\u0644\u0641\u0639\u0644\u064a.',
-        'ladder':'\u0627\u0644\u0633\u0644\u0645 \u0648\u0627\u0644\u062f\u0639\u0627\u0645\u0627\u062a', 'ladder_spec':'\u0623\u0646\u0628\u0648\u0628 \u062d\u062f\u064a\u062f\u064a \u0623\u0648 \u062d\u062f\u064a\u062f \u0645\u0634\u0643\u0644 \u0645\u0639 \u062f\u0631\u062c\u0627\u062a \u0645\u062b\u0628\u062a\u0629 \u0645\u0627\u0646\u0639\u0629 \u0644\u0644\u0627\u0646\u0632\u0644\u0627\u0642 \u0648\u0645\u062b\u0628\u062a\u0627\u062a \u0645\u0646\u0627\u0633\u0628\u0629.',
-        'deck':'\u0633\u0637\u062d \u0627\u0644\u0633\u0631\u064a\u0631 \u0648\u0627\u0644\u0634\u0631\u0627\u0626\u062d', 'deck_spec':'\u0634\u0631\u0627\u0626\u062d \u062e\u0634\u0628\u064a\u0629 \u0645\u062c\u0641\u0641\u0629 \u0623\u0648 \u0644\u0648\u062d\u0627\u062a \u0647\u064a\u0643\u0644\u064a\u0629 \u0645\u0639 \u0641\u062c\u0648\u0627\u062a \u062a\u0647\u0648\u064a\u0629\u060c \u0648\u0628\u062d\u062c\u0645 \u0645\u0646\u0627\u0633\u0628 \u0644\u0644\u0645\u0633\u0627\u0641\u0629 \u0648\u0627\u0644\u062d\u0645\u0644.',
+        'ladder':'\u0627\u0644\u0633\u0644\u0645 \u0648\u0627\u0644\u062f\u0639\u0627\u0645\u0627\u062a', 'ladder_spec':'\u0623\u0646\u0628\u0648\u0628 \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0623\u0648 \u0642\u0637\u0639 \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0645\u0634\u0643\u0644\u0629 \u0645\u0639 \u062f\u0631\u062c\u0627\u062a \u0645\u0627\u0646\u0639\u0629 \u0644\u0644\u0627\u0646\u0632\u0644\u0627\u0642 \u0648\u0645\u062b\u0628\u062a\u0627\u062a \u062d\u062c\u0632 \u0645\u0646 \u0627\u0644\u0635\u0644\u0628 \u0627\u0644\u0645\u0642\u0627\u0648\u0645 \u0644\u0644\u0635\u062f\u0623.',
+        'deck':'\u0633\u0637\u062d \u0627\u0644\u0633\u0631\u064a\u0631 \u0648\u0627\u0644\u0634\u0631\u0627\u0626\u062d', 'deck_spec':'\u0634\u0631\u0627\u0626\u062d \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0645\u0647\u0648\u0627\u0629 \u0623\u0648 \u0646\u0638\u0627\u0645 \u0633\u0637\u062d \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0645\u0635\u0645\u0645\u060c \u064a\u062d\u062f\u062f \u0627\u0644\u0645\u062e\u0637\u0637 \u0627\u0644\u0647\u0646\u062f\u0633\u064a \u0627\u0644\u0645\u0639\u062a\u0645\u062f \u0627\u0644\u062d\u062c\u0645 \u0648\u0627\u0644\u062a\u0628\u0627\u0639\u062f.',
         'hardware':'\u0627\u0644\u0645\u062b\u0628\u062a\u0627\u062a \u0648\u0627\u0644\u062a\u0634\u0637\u064a\u0628', 'hardware_spec':'\u0628\u0631\u0627\u063a\u064a \u0648\u0648\u0627\u0634\u0631\u0627\u062a \u0647\u064a\u0643\u0644\u064a\u0629 \u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0644\u0647\u064a\u0643\u0644\u061b \u0637\u0644\u0627\u0621 \u0628\u0648\u062f\u0631\u0629 \u0644\u0644\u062d\u062f\u064a\u062f \u0648\u062d\u0645\u0627\u064a\u0629 \u062d\u0648\u0627\u0641 \u0627\u0644\u062e\u0634\u0628.'
     }
 }
@@ -47,10 +47,10 @@ MATERIAL_TEXT = {
 BUILD_TEXT = {
     'en': {
         'button':'Build', 'title':'Build the frame',
-        'intro':'Step-by-step assembly order for a steel bunk-bed frame. This is a process guide, not a fabrication drawing: an engineer must specify member sizes, wall thickness, connections, welds, openings and rated loads before cutting steel.',
+        'intro':'Step-by-step assembly order for a lightweight aluminum-alloy bunk-bed frame. This is a process guide, not a fabrication drawing: an engineer must specify alloy, member sizes, wall thickness, connections, openings and rated loads before cutting material.',
         'steps':[
             ('Approve the frame design','Have a qualified structural engineer prepare and approve a dimensioned drawing and cut list. It must specify tube section and wall thickness, connection details, bracing, weld or bolt requirements and intended loads.'),
-            ('Prepare and label the steel','Use the approved cut list to cut the square steel tube for the posts, long side rails, end rails, deck crossmembers, ladder supports and specified braces. Label each piece, deburr edges and check lengths.'),
+            ('Prepare and label the aluminum','Use the approved cut list to prepare the aluminum-alloy members for the posts, long side rails, end rails, deck crossmembers, ladder supports and specified braces. Label each piece, deburr edges and check lengths.'),
             ('Build the two end frames','On a flat jig, position the corner posts and the upper and lower end rails. Clamp them square, measure both diagonals, then tack the joints. Recheck alignment before completing approved welds.'),
             ('Connect the long sides','Join the two end frames with the upper and lower long rails. Fit the mattress-deck crossmembers and center support shown in the approved drawing. Tack the assembly, check level, width and diagonals, then finish the specified joints.'),
             ('Install the bracing','Add only the cross-braces or gussets shown in the engineering drawing. They prevent the tall frame from racking. Have a qualified fabricator complete and inspect structural welds or install the specified rated bolts.'),
@@ -80,9 +80,9 @@ BUILD_TEXT = {
 }
 
 STATUS_LABELS = {
-    'en': {'target':'Target', 'provisional':'Provisional', 'verified':'Verified'},
+    'en': {'target':'Reference', 'provisional':'Provisional', 'verified':'Verified'},
     'ar': {
-        'target':'\u0645\u0633\u062a\u0647\u062f\u0641',
+        'target':'\u0645\u0631\u062c\u0639',
         'provisional':'\u0645\u0624\u0642\u062a',
         'verified':'\u0645\u062a\u062d\u0642\u0642',
     },
@@ -98,15 +98,152 @@ class ModelRow:
 
 class ModelView(QLabel):
     """Image viewport that accepts mouse and touch taps for component picking."""
-    def __init__(self, picked, parent=None):
-        super().__init__(parent); self.picked=picked; self.segmentation=None; self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+    def __init__(self, picked, dragged, parent=None):
+        super().__init__(parent); self.picked=picked; self.dragged=dragged; self.segmentation=None; self.drag_position=None; self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
     def mousePressEvent(self,event):
-        self.picked(event.position().x(),event.position().y()); event.accept()
+        self.drag_position=event.position(); self.picked(event.position().x(),event.position().y()); event.accept()
+    def mouseMoveEvent(self,event):
+        if self.drag_position is not None:
+            delta=event.position()-self.drag_position; self.dragged(delta.x(),delta.y()); self.drag_position=event.position()
+        event.accept()
+    def mouseReleaseEvent(self,event): self.drag_position=None; event.accept()
     def event(self,event):
-        if event.type()==QEvent.Type.TouchBegin and event.points():
-            p=event.points()[0].position(); self.picked(p.x(),p.y()); event.accept(); return True
+        if event.type() in (QEvent.Type.TouchBegin,QEvent.Type.TouchUpdate,QEvent.Type.TouchEnd) and event.points():
+            p=event.points()[0].position()
+            if event.type()==QEvent.Type.TouchBegin: self.drag_position=p; self.picked(p.x(),p.y())
+            elif event.type()==QEvent.Type.TouchUpdate and self.drag_position is not None:
+                delta=p-self.drag_position; self.dragged(delta.x(),delta.y()); self.drag_position=p
+            else: self.drag_position=None
+            event.accept(); return True
         return super().event(event)
+
+class DraggableSceneObject(QLabel):
+    """A separate reference object that can be positioned and rotated over the live model view."""
+    def __init__(self, source, selected, position_changed=None, parent=None):
+        super().__init__(parent); self.source=QPixmap(str(source)); self.selected=selected; self.position_changed=position_changed; self.rotation_x=0; self.rotation_y=0; self.rotation_z=0; self.scale_factor=1.0; self.drag_offset=None; self.turn_x=None; self.touch_points=[]; self.tap_start=None; self.moved=False
+        self.setToolTip('Tap to select, then use the existing Rotate X/Y/Z toolbar controls. Drag to move.')
+        self.setAccessibleName('Movable ladder reference')
+        self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True); self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._redraw()
+    def _redraw(self):
+        if self.source.isNull(): return
+        transform=QTransform(); transform.shear(math.sin(math.radians(self.rotation_y))*0.32,math.sin(math.radians(self.rotation_x))*0.32)
+        transform.scale(self.scale_factor*max(0.35,abs(math.cos(math.radians(self.rotation_y)))),self.scale_factor*max(0.35,abs(math.cos(math.radians(self.rotation_x)))))
+        pixmap=self.source.transformed(transform.rotate(self.rotation_z),Qt.TransformationMode.SmoothTransformation)
+        self.setPixmap(pixmap); self.resize(pixmap.size())
+    def _move_to(self, point):
+        if self.drag_offset is None: return
+        parent=self.parentWidget(); x=round(point.x()-self.drag_offset.x()); y=round(point.y()-self.drag_offset.y())
+        self.move(max(0,min(parent.width()-self.width(),x)),max(0,min(parent.height()-self.height(),y)))
+        if self.position_changed: self.position_changed()
+    def mousePressEvent(self,event):
+        self.tap_start=event.position(); self.moved=False
+        if event.button()==Qt.MouseButton.RightButton: self.turn_x=event.position().x()
+        else:
+            self.drag_offset=event.position(); self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        event.accept()
+    def mouseMoveEvent(self,event):
+        if self.tap_start and (event.position()-self.tap_start).manhattanLength()>5: self.moved=True
+        if self.turn_x is not None:
+            delta=event.position().x()-self.turn_x; self.turn_x=event.position().x(); self.rotation_z=(self.rotation_z+delta)%360; self._redraw()
+        else: self._move_to(event.position()+self.pos())
+        event.accept()
+    def mouseReleaseEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton and not self.moved: self.selected()
+        self.drag_offset=None; self.turn_x=None; self.setCursor(Qt.CursorShape.OpenHandCursor); event.accept()
+    def wheelEvent(self,event):
+        self.rotation_z=(self.rotation_z+event.angleDelta().y()/8)%360; self._redraw(); event.accept()
+    def rotate_axis(self,axis,amount=15):
+        if axis=='x': self.rotation_x=(self.rotation_x+amount)%360
+        elif axis=='y': self.rotation_y=(self.rotation_y+amount)%360
+        else: self.rotation_z=(self.rotation_z+amount)%360
+        self._redraw()
+    def move_by(self,dx,dy):
+        parent=self.parentWidget(); self.move(max(0,min(parent.width()-self.width(),round(self.x()+dx))),max(0,min(parent.height()-self.height(),round(self.y()+dy))))
+        if self.position_changed: self.position_changed()
+    def scale_by(self,factor):
+        self.scale_factor=max(0.35,min(2.5,self.scale_factor*factor)); self._redraw()
+        if self.position_changed: self.position_changed()
+    def orient(self,view):
+        self.rotation_x,self.rotation_y,self.rotation_z={'front':(0,0,0),'back':(0,0,180),'left':(0,90,0),'right':(0,270,0),'top':(90,0,0),'bottom':(270,0,0),'3d':(20,20,0)}.get(view,(0,0,0)); self._redraw()
+        if self.position_changed: self.position_changed()
+    def reset_transform(self):
+        self.rotation_x=self.rotation_y=self.rotation_z=0; self.scale_factor=1.0; self._redraw()
+        if self.position_changed: self.position_changed()
+    def event(self,event):
+        if event.type() in (QEvent.Type.TouchBegin,QEvent.Type.TouchUpdate,QEvent.Type.TouchEnd):
+            points=[point.position() for point in event.points()]
+            if event.type()==QEvent.Type.TouchBegin and points: self.drag_offset=points[0]; self.touch_points=points; self.tap_start=points[0]; self.moved=False
+            elif event.type()==QEvent.Type.TouchUpdate and points:
+                if len(points)>=2 and len(self.touch_points)>=2:
+                    previous=self.touch_points[:2]; current=points[:2]
+                    old=math.degrees(math.atan2(previous[1].y()-previous[0].y(),previous[1].x()-previous[0].x()))
+                    new=math.degrees(math.atan2(current[1].y()-current[0].y(),current[1].x()-current[0].x()))
+                    self.rotation_z=(self.rotation_z+new-old)%360; self._redraw(); self.moved=True
+                else:
+                    if self.tap_start and (points[0]-self.tap_start).manhattanLength()>5: self.moved=True
+                    self._move_to(points[0]+self.pos())
+                self.touch_points=points
+            elif event.type()==QEvent.Type.TouchEnd:
+                if points and not self.moved: self.selected()
+                self.drag_offset=None; self.touch_points=[]
+            event.accept(); return True
+        return super().event(event)
+
+class AxisGizmoHandle(QWidget):
+    """Yellow in-canvas handle for the existing Rotate X/Y/Z controls."""
+    def __init__(self, dropped, parent=None):
+        super().__init__(parent); self.dropped=dropped; self.axis='Z'; self.drag_start=None
+        self.setFixedSize(58,58); self.setCursor(Qt.CursorShape.SizeAllCursor); self.setToolTip('Drag this yellow handle onto an object to select it for this axis operation.'); self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+    def set_axis(self,axis): self.axis=axis; self.update()
+    def paintEvent(self,event):
+        painter=QPainter(self); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(20,25,32,210)); painter.setPen(QPen(QColor('#ffd429'),2)); painter.drawEllipse(self.rect().adjusted(2,2,-2,-2))
+        pen=QPen(QColor('#ffd429'),4); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
+        if self.axis=='X':
+            painter.drawLine(10,29,45,29); painter.drawLine(45,29,37,22); painter.drawLine(45,29,37,36)
+        elif self.axis=='Y':
+            painter.drawLine(29,45,29,10); painter.drawLine(29,10,22,18); painter.drawLine(29,10,36,18)
+        else:
+            painter.drawArc(12,12,34,34,35*16,285*16); painter.drawLine(42,17,47,8); painter.drawLine(42,17,33,14)
+        font=painter.font(); font.setBold(True); font.setPointSize(10); painter.setFont(font); painter.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,self.axis)
+        painter.end()
+    def _move_by(self,delta):
+        parent=self.parentWidget(); self.move(max(0,min(parent.width()-self.width(),round(self.x()+delta.x()))),max(0,min(parent.height()-self.height(),round(self.y()+delta.y()))))
+    def mousePressEvent(self,event): self.drag_start=event.position(); event.accept()
+    def mouseMoveEvent(self,event):
+        if self.drag_start is not None:
+            self._move_by(event.position()-self.drag_start)
+        event.accept()
+    def mouseReleaseEvent(self,event):
+        self.drag_start=None; self.dropped(self.axis,self.geometry()); event.accept()
+    def event(self,event):
+        if event.type() in (QEvent.Type.TouchBegin,QEvent.Type.TouchUpdate,QEvent.Type.TouchEnd):
+            points=event.points()
+            if event.type()==QEvent.Type.TouchBegin and points: self.drag_start=points[0].position()
+            elif event.type()==QEvent.Type.TouchUpdate and points and self.drag_start is not None:
+                point=points[0].position(); self._move_by(point-self.drag_start)
+            elif event.type()==QEvent.Type.TouchEnd:
+                self.drag_start=None; self.dropped(self.axis,self.geometry())
+            event.accept(); return True
+        return super().event(event)
+
+class BuildStepDiagram(QWidget):
+    """Keeps a supplied 3D build-stage image at its natural aspect ratio."""
+    def __init__(self, step, source, parent=None):
+        super().__init__(parent); self.step=step; self.source=source; self.setMinimumSize(245,205)
+    def paintEvent(self,event):
+        p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); r=self.rect().adjusted(10,10,-10,-10)
+        p.fillRect(r,QColor('#f8fbff')); p.setPen(QPen(QColor('#0b3970'),3)); p.drawRoundedRect(r,8,8)
+        image_rect=r.adjusted(7,7,-7,-7)
+        if self.source and not self.source.isNull():
+            image=self.source.scaled(image_rect.size(),Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap(image_rect.x()+(image_rect.width()-image.width())//2,image_rect.y()+(image_rect.height()-image.height())//2,image)
+        else: p.fillRect(image_rect,QColor('#dce7f2'))
+        p.setBrush(QColor('#0b3970')); p.setPen(Qt.PenStyle.NoPen); p.drawEllipse(r.x()+10,r.y()+10,34,34)
+        p.setPen(QPen(Qt.GlobalColor.white)); font=p.font(); font.setBold(True); font.setPointSize(12); p.setFont(font); p.drawText(r.x()+10,r.y()+10,34,34,Qt.AlignmentFlag.AlignCenter,f'{self.step:02d}')
+        p.end()
 
 STYLE = """
 QMainWindow { background: #eaf0f8; }
@@ -118,6 +255,8 @@ QToolButton#headerButton { background: #152d50; color: white; border: 1px solid 
 QToolButton#headerButton:hover { background: #075eef; }
 QToolButton#headerButton:checked { background: #075eef; border-color: #8bbcff; }
 QToolButton#headerButton { min-width: 38px; }
+QComboBox#categoryCombo { background: #152d50; color: white; border: 1px solid #425978; border-radius: 6px; padding: 7px 26px 7px 10px; font-weight: 700; }
+QComboBox#categoryCombo QAbstractItemView { background: #f7faff; color: #142540; selection-background-color: #075eef; }
 QFrame#stage { background: #000000; border: 1px solid #233c5f; border-radius: 9px; }
 QFrame#materialsPage { background: #edf3fa; border: 1px solid #bac9dc; border-radius: 8px; }
 QLabel#materialsHeading { color: #102847; font-size: 23px; font-weight: 800; }
@@ -169,8 +308,8 @@ QMenu::item:selected { color: white; background: #075eef; }
 class Viewer(QMainWindow):
     def __init__(self, roots):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
-        self.language=self._language(); self.rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
+        self.body=None; self.scene_bodies={}; self.selected_scene_body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
@@ -183,6 +322,14 @@ class Viewer(QMainWindow):
                 if '=' in line and not line.lstrip().startswith('#'):
                     k,v=line.split('=',1); vals[k.strip()]=v.strip()
         return vals.get('LANGUAGE','en') if vals.get('LANGUAGE','en') in ('en','ar') else 'en'
+    def _render_scale(self):
+        """Supersample TinyRenderer output before Qt downsamples it for a sharper viewport."""
+        quality='high'
+        try:
+            for line in (self.root/'config'/'.common-env').read_text(encoding='utf-8').splitlines():
+                if line.startswith('RENDER_QUALITY='): quality=line.split('=',1)[1].strip().lower()
+        except Exception: pass
+        return {'low':1.0,'medium':1.5,'high':2.0,'ultra':4.0}.get(quality,2.0)
     def _build(self):
         self.setWindowTitle('Furniture 3D Viewer'); self.resize(1500,900); self.setMinimumSize(900,600)
         self.menuBar().hide()
@@ -202,7 +349,8 @@ class Viewer(QMainWindow):
 
         stage=QFrame(); stage.setObjectName('stage'); cl=QVBoxLayout(stage); cl.setContentsMargins(10,10,10,10); cl.setSpacing(8)
         view_row=QHBoxLayout(); view_row.setSpacing(12); cl.addLayout(view_row,1)
-        self.view=ModelView(self.pick_component); self.view.setMinimumSize(500,400); self.view.setStyleSheet('background:#000;border:0')
+        self.view=ModelView(self.pick_component,self.drag_scene_object); self.view.setMinimumSize(500,400); self.view.setStyleSheet('background:#000;border:0')
+        self.axis_handle=AxisGizmoHandle(self._drop_axis_handle,self.view); self.axis_handle.hide()
         view_container=QWidget(); view_container_layout=QVBoxLayout(view_container); view_container_layout.setContentsMargins(0,0,0,0); view_container_layout.setSpacing(7)
         self.viewer_stack=QStackedWidget(); self.viewer_stack.addWidget(self.view); self.materials_page=self._make_materials_page(); self.viewer_stack.addWidget(self.materials_page); view_container_layout.addWidget(self.viewer_stack,1)
         self.model_cards_scroll=QScrollArea(); self.model_cards_scroll.setObjectName('modelCards'); self.model_cards_scroll.setFixedHeight(126); self.model_cards_scroll.setWidgetResizable(True); self.model_cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded); self.model_cards_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -243,15 +391,13 @@ class Viewer(QMainWindow):
         header=QFrame(); header.setObjectName('header'); header_layout=QHBoxLayout(header); header_layout.setContentsMargins(13,7,13,7)
         self.app_title=QLabel('Furniture Studio'); self.app_title.setObjectName('appTitle'); header_layout.addWidget(self.app_title)
         self.model_title=QLabel(self.t('empty')); self.model_title.setObjectName('modelTitle'); header_layout.addWidget(self.model_title)
+        self.category_combo=QComboBox(); self.category_combo.setObjectName('categoryCombo'); self.category_combo.setMinimumWidth(150); self.category_combo.setToolTip('Filter the library by room category'); self.category_combo.currentIndexChanged.connect(self._category_changed); header_layout.addWidget(self.category_combo)
         header_layout.addStretch()
-        self.library_btn=QToolButton(); self.library_btn.setObjectName('headerButton'); self.library_btn.setText('Library'); self.library_btn.setToolTip(self.t('library')); self.library_btn.clicked.connect(self.library_dialog.show); header_layout.addWidget(self.library_btn)
-        self.controls_btn=QToolButton(); self.controls_btn.setObjectName('headerButton'); self.controls_btn.setText('Move'); self.controls_btn.setToolTip(self.t('movement')); self.controls_btn.clicked.connect(self.controls_dialog.show); header_layout.addWidget(self.controls_btn)
-        self.dimensions_btn=QToolButton(); self.dimensions_btn.setObjectName('headerButton'); self.dimensions_btn.setText('Info'); self.dimensions_btn.setToolTip(self.t('dimensions')); self.dimensions_btn.clicked.connect(self.dim_dialog.show); header_layout.addWidget(self.dimensions_btn)
-        self.material_btn=QToolButton(); self.material_btn.setObjectName('headerButton'); self.material_btn.setCheckable(True); self.material_btn.setToolTip('Show recommended construction materials'); self.material_btn.clicked.connect(self._toggle_materials); header_layout.addWidget(self.material_btn)
+        self.material_btn=QToolButton(); self.material_btn.setObjectName('headerButton'); self.material_btn.setCheckable(True); self.material_btn.setIcon(self._toolbar_icon('material')); self.material_btn.setIconSize(QSize(24,24)); self.material_btn.setToolTip('Show recommended construction materials'); self.material_btn.clicked.connect(self._toggle_materials); header_layout.addWidget(self.material_btn)
         self.build_dialog=self._make_build_dialog()
-        self.build_btn=QToolButton(); self.build_btn.setObjectName('headerButton'); self.build_btn.clicked.connect(self._show_build_dialog); header_layout.addWidget(self.build_btn)
-        self.language_btn=QToolButton(); self.language_btn.setObjectName('headerButton'); self.language_btn.setToolTip('Change interface language'); self.language_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.language_btn)
-        self.print_btn=QToolButton(); self.print_btn.setObjectName('headerButton'); self.print_btn.setToolTip('Print or export furniture views'); self.print_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.print_btn)
+        self.build_btn=QToolButton(); self.build_btn.setObjectName('headerButton'); self.build_btn.setIcon(self._toolbar_icon('build')); self.build_btn.setIconSize(QSize(24,24)); self.build_btn.clicked.connect(self._show_build_dialog); header_layout.addWidget(self.build_btn)
+        self.language_btn=QToolButton(); self.language_btn.setObjectName('headerButton'); self.language_btn.setIcon(self._toolbar_icon('language')); self.language_btn.setIconSize(QSize(24,24)); self.language_btn.setToolTip('Change interface language'); self.language_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.language_btn)
+        self.print_btn=QToolButton(); self.print_btn.setObjectName('headerButton'); self.print_btn.setIcon(self._toolbar_icon('print')); self.print_btn.setIconSize(QSize(24,24)); self.print_btn.setToolTip('Print or export furniture views'); self.print_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.print_btn)
         root_layout.addWidget(header); root_layout.addWidget(stage,1)
         footer=QFrame(); footer.setObjectName('footer'); footer_layout=QHBoxLayout(footer); footer_layout.setContentsMargins(10,5,10,5)
         self.status_label=QLabel(self.t('warning')); self.status_label.setObjectName('statusLabel'); footer_layout.addWidget(self.status_label,1)
@@ -266,20 +412,26 @@ class Viewer(QMainWindow):
         scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setStyleSheet('background:transparent;border:0')
         host=QWidget(); rows=QVBoxLayout(host); rows.setContentsMargins(2,4,8,4); rows.setSpacing(9)
         cards=[
-            ('frame','frame_spec',0,'2x2 square mild steel tubing powder coated'),
+            ('frame','frame_spec',0,'structural aluminum alloy square tube anodized powder coated'),
             ('front','front_spec',1,'18mm oak veneered plywood cabinet grade'),
             ('box','box_spec',2,'12mm birch plywood and 6mm plywood sheet'),
-            ('ladder','ladder_spec',3,'steel anti slip stair tread tube hardware'),
-            ('deck','deck_spec',4,'kiln dried hardwood bed slats structural plywood'),
-            ('hardware','hardware_spec',5,'structural bolts washers furniture powder coat')]
+            ('ladder','ladder_spec',3,'aluminum anti slip stair tread tube hardware'),
+            ('deck','deck_spec',4,'aluminum bed slats ventilated deck system'),
+            ('hardware','hardware_spec',5,'stainless steel structural bolts washers aluminum isolators')]
         sample_sheet=QPixmap(str(self.root/'assets'/'material-samples.png'))
+        connection_sheet=QPixmap(str(self.root/'assets'/'aluminum-frame-connections.png'))
         tile_width=sample_sheet.width()//3 if not sample_sheet.isNull() else 0
         tile_height=sample_sheet.height()//2 if not sample_sheet.isNull() else 0
         for name,spec,tile,query in cards:
             card=QFrame(); card.setObjectName('materialCard')
             row=QHBoxLayout(card); row.setContentsMargins(12,10,12,10); row.setSpacing(13)
             material_image=QLabel(); material_image.setObjectName('materialImage'); material_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            if tile_width and tile_height:
+            if name in ('frame','ladder') and not connection_sheet.isNull():
+                panel_width=connection_sheet.width()//3; panel_index=0 if name=='frame' else 2
+                sample=connection_sheet.copy(panel_index*panel_width,0,panel_width,connection_sheet.height())
+                material_image.setPixmap(sample.scaled(material_image.sizeHint(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation))
+                material_image.setToolTip(words[name])
+            elif tile_width and tile_height:
                 sample=sample_sheet.copy((tile%3)*tile_width,(tile//3)*tile_height,tile_width,tile_height)
                 material_image.setPixmap(sample.scaled(material_image.sizeHint(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation))
                 material_image.setToolTip(words[name])
@@ -297,30 +449,93 @@ class Viewer(QMainWindow):
         return page
     def _toggle_materials(self,checked):
         self.viewer_stack.setCurrentWidget(self.materials_page if checked else self.view)
+    def _build_measurements(self):
+        """Return only dimensions recorded with the selected model; never infer cut sizes."""
+        if not self.active:
+            return 'Select a model to load its recorded dimensions.' if self.language=='en' else '\u0627\u062e\u062a\u0631 \u0646\u0645\u0648\u0630\u062c\u0627\u064b \u0644\u0639\u0631\u0636 \u0623\u0628\u0639\u0627\u062f\u0647 \u0627\u0644\u0645\u0633\u062c\u0644\u0629.'
+        try:
+            c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
+            rows=c.execute('SELECT COALESCE(t.label,d.dimension_key),d.value_text,d.unit FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order LIMIT 6',(self.language,self.active.ident)).fetchall(); c.close()
+            return ' | '.join(f'{label}: {value} {unit}' for label,value,unit in rows) if rows else ('No recorded dimensions are available.' if self.language=='en' else '\u0644\u0627 \u062a\u0648\u062c\u062f \u0623\u0628\u0639\u0627\u062f \u0645\u0633\u062c\u0644\u0629.')
+        except Exception:
+            return 'No recorded dimensions are available.' if self.language=='en' else '\u0644\u0627 \u062a\u0648\u062c\u062f \u0623\u0628\u0639\u0627\u062f \u0645\u0633\u062c\u0644\u0629.'
+    def _build_tools(self, number):
+        tools_en=[
+            'Approved drawing set, calculator, safety glasses and marking pen.',
+            'Tape measure, combination square, marker, deburring tool, clamps and PPE.',
+            'Flat assembly jig, tape measure, framing square, clamps and approved joining equipment.',
+            'Tape measure, level, squares, clamps, temporary supports and approved joining equipment.',
+            'Clamps, square, drill/driver or approved joining equipment, and inspection light.',
+            'Tape measure, drill/driver, torque tool for specified fasteners, level and PPE.',
+            'Straightedge, level, square, inspection light and the approved inspection checklist.',
+            'Surface-prep supplies, coating system, torque tool and the approved final checklist.'
+        ]
+        tools_ar=[
+            '\u0645\u062e\u0637\u0637\u0627\u062a \u0645\u0639\u062a\u0645\u062f\u0629\u060c \u0622\u0644\u0629 \u062d\u0633\u0627\u0628\u060c \u0646\u0638\u0627\u0631\u0627\u062a \u0648\u0642\u0644\u0645 \u0639\u0644\u0627\u0645.',
+            '\u0634\u0631\u064a\u0637 \u0642\u064a\u0627\u0633\u060c \u0645\u0633\u0637\u0631\u0629 \u0632\u0627\u0648\u064a\u0629\u060c \u0623\u062f\u0627\u0629 \u0625\u0632\u0627\u0644\u0629 \u0627\u0644\u062d\u0648\u0627\u0641 \u0648\u0645\u0639\u062f\u0627\u062a \u0627\u0644\u062d\u0645\u0627\u064a\u0629.',
+            '\u0645\u0646\u0636\u062f\u0629 \u062a\u062c\u0645\u064a\u0639 \u0645\u0633\u062a\u0648\u064a\u0629\u060c \u0634\u0631\u064a\u0637 \u0642\u064a\u0627\u0633\u060c \u0645\u0633\u0637\u0631\u0629 \u0632\u0627\u0648\u064a\u0629\u060c \u0645\u0634\u0627\u0628\u0643 \u0648\u0645\u0639\u062f\u0627\u062a \u0648\u0635\u0644 \u0645\u0639\u062a\u0645\u062f\u0629.',
+            '\u0634\u0631\u064a\u0637 \u0642\u064a\u0627\u0633\u060c \u0645\u064a\u0632\u0627\u0646\u060c \u0645\u0633\u0627\u0637\u0631 \u0648\u0645\u0634\u0627\u0628\u0643 \u0648\u062f\u0639\u0627\u0645\u0627\u062a \u0645\u0624\u0642\u062a\u0629.',
+            '\u0645\u0634\u0627\u0628\u0643\u060c \u0645\u0633\u0637\u0631\u0629 \u0632\u0627\u0648\u064a\u0629\u060c \u0645\u062b\u0642\u0627\u0628/\u0645\u0641\u0643 \u0623\u0648 \u0645\u0639\u062f\u0627\u062a \u0648\u0635\u0644 \u0645\u0639\u062a\u0645\u062f\u0629.',
+            '\u0634\u0631\u064a\u0637 \u0642\u064a\u0627\u0633\u060c \u0645\u062b\u0642\u0627\u0628/\u0645\u0641\u0643\u060c \u0623\u062f\u0627\u0629 \u0639\u0632\u0645\u060c \u0645\u064a\u0632\u0627\u0646 \u0648\u0645\u0639\u062f\u0627\u062a \u062d\u0645\u0627\u064a\u0629.',
+            '\u0645\u0633\u0637\u0631\u0629 \u0645\u0633\u062a\u0642\u064a\u0645\u0629\u060c \u0645\u064a\u0632\u0627\u0646\u060c \u0645\u0633\u0637\u0631\u0629 \u0632\u0627\u0648\u064a\u0629\u060c \u0636\u0648\u0621 \u0641\u062d\u0635 \u0648\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0641\u062d\u0635.',
+            '\u0645\u0648\u0627\u062f \u062a\u062c\u0647\u064a\u0632 \u0627\u0644\u0633\u0637\u062d\u060c \u0646\u0638\u0627\u0645 \u0637\u0644\u0627\u0621\u060c \u0623\u062f\u0627\u0629 \u0639\u0632\u0645 \u0648\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0641\u062d\u0635 \u0627\u0644\u0646\u0647\u0627\u0626\u064a\u0629.'
+        ]
+        return (tools_ar if self.language=='ar' else tools_en)[number-1]
+    def _build_stage_image(self, number):
+        """Use the user-supplied progressive 3D reference without stretching it."""
+        reference=QPixmap(str(self.root/'assets'/'bunk-build-stages.png'))
+        if not reference.isNull() and number<=4:
+            panel_width=reference.width()//4
+            return reference.copy((number-1)*panel_width,0,panel_width,reference.height())
+        return self.view.pixmap() if self.view.pixmap() else QPixmap()
     def _make_build_dialog(self):
         words=BUILD_TEXT[self.language]
-        dialog=QDialog(self); dialog.setWindowTitle(words['title']); dialog.resize(760,760); dialog.setModal(False)
+        dialog=QDialog(self); dialog.setWindowTitle(words['title']); dialog.resize(1080,760); dialog.setModal(False)
         layout=QVBoxLayout(dialog); layout.setContentsMargins(18,16,18,14); layout.setSpacing(10)
-        intro=QLabel(words['intro']); intro.setWordWrap(True); intro.setStyleSheet('background:#fff3d6;color:#563d12;border:1px solid #e8c878;border-radius:7px;padding:11px;font-weight:650;')
-        layout.addWidget(intro)
-        scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setStyleSheet('background:transparent;border:0')
-        host=QWidget(); steps_layout=QVBoxLayout(host); steps_layout.setContentsMargins(2,3,6,3); steps_layout.setSpacing(8)
-        for number,(heading_text,detail_text) in enumerate(words['steps'],1):
-            card=QFrame(); card.setObjectName('materialCard')
-            row=QHBoxLayout(card); row.setContentsMargins(12,10,12,10); row.setSpacing(12)
-            badge=QLabel(f'{number:02d}'); badge.setAlignment(Qt.AlignmentFlag.AlignCenter); badge.setFixedSize(42,42); badge.setStyleSheet('background:#0b3970;color:white;border-radius:21px;font-size:16px;font-weight:800;')
-            row.addWidget(badge,0,Qt.AlignmentFlag.AlignTop)
-            text_col=QVBoxLayout(); text_col.setSpacing(4)
-            heading=QLabel(heading_text); heading.setObjectName('materialName'); text_col.addWidget(heading)
-            detail=QLabel(detail_text); detail.setObjectName('materialSpec'); detail.setWordWrap(True); text_col.addWidget(detail)
-            row.addLayout(text_col,1); steps_layout.addWidget(card)
-        steps_layout.addStretch(1); scroll.setWidget(host); layout.addWidget(scroll,1)
-        link_button=QPushButton(words['standard']); link_button.clicked.connect(lambda:QDesktopServices.openUrl(QUrl('https://www.cpsc.gov/Business--Manufacturing/Business-Education/Business-Guidance/Bunk-Beds')))
-        layout.addWidget(link_button)
-        note=QLabel(words['amazon']); note.setWordWrap(True); note.setStyleSheet('color:#596b80;font-size:11px'); layout.addWidget(note)
+        heading=QLabel(words['title']); heading.setObjectName('materialsHeading'); heading.setAlignment(Qt.AlignmentFlag.AlignCenter); layout.addWidget(heading)
+        self.build_pages=QStackedWidget(); per_page=2
+        dimensions=self._build_measurements().split(' | ')[:3]
+        # Only show the accurate frame-assembly stages; connection hardware has its own detailed guide.
+        for start in range(0,min(4,len(words['steps'])),per_page):
+            host=QWidget(); steps_layout=QHBoxLayout(host); steps_layout.setContentsMargins(2,3,6,3); steps_layout.setSpacing(12)
+            for number,(heading_text,detail_text) in enumerate(words['steps'][start:start+per_page],start+1):
+                card=QFrame(); card.setObjectName('materialCard'); card_layout=QVBoxLayout(card); card_layout.setContentsMargins(8,8,8,8); card_layout.setSpacing(5)
+                stage_image=self._build_stage_image(number); card_layout.addWidget(BuildStepDiagram(number,stage_image),1)
+                caption=QLabel(f'{number}. {heading_text}'); caption.setObjectName('materialName'); caption.setAlignment(Qt.AlignmentFlag.AlignCenter); caption.setWordWrap(True); card_layout.addWidget(caption)
+                material='Perforated aluminum L-angle + gusset plates, bolts, washers and nylon-lock nuts' if number>=2 else 'Approved no-drill perforated-angle frame drawing'
+                if self.language=='ar': material='\u0647\u064a\u0643\u0644 \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0645\u0639 \u0645\u062b\u0628\u062a\u0627\u062a \u0645\u0642\u0627\u0648\u0645\u0629 \u0644\u0644\u0635\u062f\u0623' if number>=2 else '\u0645\u062e\u0637\u0637 \u0645\u0639\u062a\u0645\u062f \u0644\u0647\u064a\u0643\u0644 \u0627\u0644\u0623\u0644\u0645\u0646\u064a\u0648\u0645'
+                specs=QLabel(('Materials: ' if self.language=='en' else '\u0627\u0644\u0645\u0648\u0627\u062f: ')+material+'\n'+('Tools: ' if self.language=='en' else '\u0627\u0644\u0623\u062f\u0648\u0627\u062a: ')+self._build_tools(number)); specs.setObjectName('materialSpec'); specs.setWordWrap(True); specs.setStyleSheet('color:#174d76;font-size:11px;'); card_layout.addWidget(specs)
+                dim_label=QLabel(('Dimensions: ' if self.language=='en' else '\u0627\u0644\u0623\u0628\u0639\u0627\u062f: ')+ ' • '.join(dimensions)); dim_label.setObjectName('materialSpec'); dim_label.setWordWrap(True); dim_label.setStyleSheet('color:#7c4010;font-size:11px;font-weight:600;'); card_layout.addWidget(dim_label)
+                steps_layout.addWidget(card,1)
+            self.build_pages.addWidget(host)
+        layout.addWidget(self.build_pages,1)
+        nav=QHBoxLayout(); self.build_prev=QPushButton('\u2039'); self.build_next=QPushButton('\u203a'); self.build_prev.setToolTip('Previous build page'); self.build_next.setToolTip('Next build page'); self.build_page_label=QLabel(); self.build_page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.build_prev.clicked.connect(lambda:self._set_build_page(self.build_pages.currentIndex()-1)); self.build_next.clicked.connect(lambda:self._set_build_page(self.build_pages.currentIndex()+1))
+        nav.addWidget(self.build_prev); nav.addStretch(1); nav.addWidget(self.build_page_label); nav.addStretch(1); nav.addWidget(self.build_next); layout.addLayout(nav); self._set_build_page(0)
+        connection=QPushButton('How the no-drill connection works' if self.language=='en' else '\u0643\u064a\u0641 \u062a\u0639\u0645\u0644 \u0627\u0644\u0648\u0635\u0644\u0629 \u0628\u062f\u0648\u0646 \u062b\u0642\u0628'); connection.clicked.connect(self._show_connection_detail); layout.addWidget(connection)
+        note=QLabel('Visual sequence only — use an approved structural drawing before fabrication.' if self.language=='en' else '\u062a\u0633\u0644\u0633\u0644 \u0645\u0631\u0626\u064a \u0641\u0642\u0637 — \u0627\u0633\u062a\u062e\u062f\u0645 \u0645\u062e\u0637\u0637\u0627\u064b \u0625\u0646\u0634\u0627\u0626\u064a\u0627\u064b \u0645\u0639\u062a\u0645\u062f\u0627\u064b \u0642\u0628\u0644 \u0627\u0644\u062a\u0635\u0646\u064a\u0639.'); note.setAlignment(Qt.AlignmentFlag.AlignCenter); note.setStyleSheet('color:#596b80;font-size:11px'); layout.addWidget(note)
         dialog.setLayoutDirection(Qt.RightToLeft if self.language=='ar' else Qt.LeftToRight)
         return dialog
+    def _set_build_page(self,index):
+        if not hasattr(self,'build_pages'): return
+        total=self.build_pages.count(); index=max(0,min(total-1,index)); self.build_pages.setCurrentIndex(index)
+        self.build_prev.setEnabled(index>0); self.build_next.setEnabled(index<total-1)
+        self.build_page_label.setText((f'Page {index+1} of {total}' if self.language=='en' else f'\u0627\u0644\u0635\u0641\u062d\u0629 {index+1} \u0645\u0646 {total}'))
+    def _show_connection_detail(self):
+        dialog=QDialog(self.build_dialog); dialog.setWindowTitle('No-drill connection details' if self.language=='en' else '\u062a\u0641\u0627\u0635\u064a\u0644 \u0627\u0644\u0648\u0635\u0644\u0629 \u0628\u062f\u0648\u0646 \u062b\u0642\u0628'); dialog.resize(1060,760)
+        layout=QVBoxLayout(dialog); layout.setContentsMargins(18,16,18,16); layout.setSpacing(12)
+        header=QHBoxLayout(); heading=QLabel('How the no-drill frame connection works' if self.language=='en' else '\u0643\u064a\u0641 \u062a\u0639\u0645\u0644 \u0648\u0635\u0644\u0629 \u0627\u0644\u0647\u064a\u0643\u0644 \u0628\u062f\u0648\u0646 \u062b\u0642\u0628'); heading.setObjectName('materialsHeading'); header.addWidget(heading,1)
+        close_top=QPushButton('Close' if self.language=='en' else '\u0625\u063a\u0644\u0627\u0642'); close_top.clicked.connect(dialog.close); header.addWidget(close_top); layout.addLayout(header)
+        connections=QLabel(); connections.setAlignment(Qt.AlignmentFlag.AlignCenter); connections.setStyleSheet('background:#f4f8fc;border:1px solid #0b3970;border-radius:8px;')
+        connection_image=QPixmap(str(self.root/'assets'/'aluminum-frame-connections.png'))
+        if not connection_image.isNull(): connections.setPixmap(connection_image.scaled(980,430,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+        layout.addWidget(connections)
+        sizing=QLabel('No-drill connection shown: factory-perforated aluminum L-angle + external corner/gusset/ladder bracket + stainless bolt + washer + nylon-lock nut. Every fastener goes through existing factory holes; do not drill the bars. Angle section, hole pattern, plate thickness, bolt size/count and torque must be specified by the approved structural drawing.' if self.language=='en' else '\u0648\u0635\u0644\u0629 \u0628\u062f\u0648\u0646 \u062b\u0642\u0628: \u0632\u0627\u0648\u064a\u0629 \u0623\u0644\u0645\u0646\u064a\u0648\u0645 \u0645\u062b\u0642\u0628\u0629 \u0645\u0635\u0646\u0639\u064a\u0627\u064b + \u062d\u0627\u0645\u0644 \u062e\u0627\u0631\u062c\u064a + \u0628\u0631\u063a\u064a \u0635\u0644\u0628 \u0648\u0648\u0627\u0634\u0631 \u0648\u0635\u0627\u0645\u0648\u0644\u0629 \u0642\u0641\u0644. \u0643\u0644 \u0627\u0644\u0645\u062b\u0628\u062a\u0627\u062a \u062a\u0645\u0631 \u0639\u0628\u0631 \u062b\u0642\u0648\u0628 \u0627\u0644\u0645\u0635\u0646\u0639\u061b \u0644\u0627 \u062a\u062b\u0642\u0628 \u0627\u0644\u0632\u0648\u0627\u064a\u0627. \u064a\u062d\u062f\u062f \u0627\u0644\u0645\u062e\u0637\u0637 \u0627\u0644\u0647\u0646\u062f\u0633\u064a \u0642\u0637\u0627\u0639 \u0627\u0644\u0632\u0627\u0648\u064a\u0629 \u0648\u0646\u0645\u0637 \u0627\u0644\u062b\u0642\u0648\u0628 \u0648\u0633\u0645\u0643 \u0627\u0644\u0635\u0641\u064a\u062d\u0629 \u0648\u062d\u062c\u0645 \u0648\u0639\u062f\u062f \u0627\u0644\u0628\u0631\u0627\u063a\u064a \u0648\u0627\u0644\u0639\u0632\u0645.'); sizing.setObjectName('materialSpec'); sizing.setWordWrap(True); sizing.setStyleSheet('background:#fff3d6;color:#563d12;border:1px solid #e8c878;border-radius:6px;padding:8px;font-size:12px;'); layout.addWidget(sizing)
+        sequence=QLabel('1. Align the factory holes in both L-angle bars.  2. Place the corner/gusset bracket on the outside.  3. Pass each stainless bolt through the existing holes.  4. Add washer and nylon-lock nut.  5. Tighten only to the torque in the approved drawing; repeat at every specified bracket.' if self.language=='en' else '\u0627\u062d\u0630 \u0645\u062d\u0627\u0630\u0627\u0629 \u062b\u0642\u0648\u0628 \u0627\u0644\u0645\u0635\u0646\u0639 \u0641\u064a \u0627\u0644\u0632\u0627\u0648\u064a\u062a\u064a\u0646\u060c \u0636\u0639 \u0627\u0644\u062d\u0627\u0645\u0644 \u0627\u0644\u062e\u0627\u0631\u062c\u064a\u060c \u0645\u0631\u0631 \u0627\u0644\u0628\u0631\u063a\u064a\u060c \u0623\u0636\u0641 \u0627\u0644\u0648\u0627\u0634\u0631 \u0648\u0635\u0627\u0645\u0648\u0644\u0629 \u0627\u0644\u0642\u0641\u0644\u060c \u062b\u0645 \u0634\u062f \u0628\u0639\u0632\u0645 \u0627\u0644\u0645\u062e\u0637\u0637 \u0627\u0644\u0645\u0639\u062a\u0645\u062f.'); sequence.setObjectName('materialSpec'); sequence.setWordWrap(True); sequence.setStyleSheet('font-size:13px;color:#174d76;font-weight:600;'); layout.addWidget(sequence)
+        close=QPushButton('Close connection details' if self.language=='en' else '\u0625\u063a\u0644\u0627\u0642 \u062a\u0641\u0627\u0635\u064a\u0644 \u0627\u0644\u0648\u0635\u0644\u0629'); close.clicked.connect(dialog.close); layout.addWidget(close)
+        dialog.exec()
     def _show_build_dialog(self):
+        old=self.build_dialog; self.build_dialog=self._make_build_dialog(); old.close(); old.deleteLater()
         self.build_dialog.show(); self.build_dialog.raise_(); self.build_dialog.activateWindow()
     def _menus(self):
         self.menuBar().clear(); lm=self.menuBar().addMenu(self.t('language'))
@@ -336,14 +551,13 @@ class Viewer(QMainWindow):
             elif key=='print_action': a.triggered.connect(self.print_dialog)
             elif key=='pdf': a.triggered.connect(lambda:self.export('pdf'))
             else: a.triggered.connect(lambda:self.export('png'))
-        self.language_btn.setText(self.t('language')); self.language_btn.setMenu(lm)
-        self.print_btn.setText(self.t('print')); self.print_btn.setMenu(pm)
-        self.material_btn.setText(MATERIAL_TEXT[self.language]['button'])
-        self.build_btn.setText(BUILD_TEXT[self.language]['button'])
+        self.language_btn.setText(''); self.language_btn.setIcon(self._toolbar_icon('language')); self.language_btn.setMenu(lm)
+        self.print_btn.setText(''); self.print_btn.setIcon(self._toolbar_icon('print')); self.print_btn.setMenu(pm)
+        self.material_btn.setText(''); self.material_btn.setIcon(self._toolbar_icon('material'))
+        self.build_btn.setText(''); self.build_btn.setIcon(self._toolbar_icon('build'))
         self._relabel()
     def _relabel(self):
         self.library_dialog.setWindowTitle(self.t('library')); self.add_btn.setText(self.t('add')); self.scan_btn.setText(self.t('scan')); self.dim_group.setTitle(self.t('dimensions')); self.move_group.setTitle(self.t('movement')); self.controls_dialog.setWindowTitle(self.t('movement')); self.dim_dialog.setWindowTitle(self.t('dimensions')); self.view_dim_title.setText(self.t('dimensions')); self.status_label.setText(self.t('warning'))
-        self.library_btn.setToolTip(self.t('library')); self.controls_btn.setToolTip(self.t('movement')); self.dimensions_btn.setToolTip(self.t('dimensions'))
         self.material_btn.setToolTip(MATERIAL_TEXT[self.language]['title'])
         self.build_btn.setToolTip(BUILD_TEXT[self.language]['title'])
         was_build_open=self.build_dialog.isVisible()
@@ -373,9 +587,28 @@ class Viewer(QMainWindow):
                             self.rows.append(ModelRow(p,ident,name,(p.parent/urdf).resolve(),thumb)); seen.add(key)
                     c.close()
                 except Exception as e: self.status_label.setText(f'{p.name}: {e}')
+        self._populate_categories()
         self._populate_library()
         self._populate_model_menu()
-        if self.rows and self.active is None: self.lib.setCurrentRow(0)
+        if self.visible_rows and self.active is None: self.lib.setCurrentRow(0)
+    def _category_for_row(self,row):
+        for root in self.roots:
+            if not root.is_dir(): continue
+            try:
+                relative=row.db.resolve().relative_to(root.resolve())
+                return relative.parts[0] if len(relative.parts)>1 else 'Other'
+            except ValueError: pass
+        return 'Other'
+    def _populate_categories(self):
+        if not hasattr(self,'category_combo'): return
+        current=self.category_combo.currentData() or 'all'
+        categories=sorted({self._category_for_row(row) for row in self.rows},key=str.casefold)
+        self.category_combo.blockSignals(True); self.category_combo.clear(); self.category_combo.addItem('All categories','all')
+        for category in categories: self.category_combo.addItem(category.replace('_',' ').title(),category)
+        index=self.category_combo.findData(current); self.category_combo.setCurrentIndex(index if index>=0 else 0); self.category_combo.blockSignals(False)
+    def _category_changed(self,index):
+        self._populate_library(); self._populate_model_menu()
+        if self.visible_rows and self.active not in self.visible_rows: self.select_model(0)
     def _localized_name(self,row):
         try:
             c=sqlite3.connect('file:'+row.db.resolve().as_posix()+'?mode=ro',uri=True)
@@ -384,9 +617,11 @@ class Viewer(QMainWindow):
         except Exception: pass
         return row.name
     def _populate_library(self):
-        selected=next((i for i,r in enumerate(self.rows) if r==self.active),-1)
+        selected_category=self.category_combo.currentData() if hasattr(self,'category_combo') else 'all'
+        self.visible_rows=[row for row in self.rows if selected_category in (None,'all') or self._category_for_row(row)==selected_category]
+        selected=next((i for i,r in enumerate(self.visible_rows) if r==self.active),-1)
         self.lib.blockSignals(True); self.lib.clear()
-        for r in self.rows:
+        for r in self.visible_rows:
             item=QListWidgetItem(f'{self._localized_name(r)}\n{r.db.name}'); item.setToolTip(f'Load {self._localized_name(r)}'); self.lib.addItem(item)
         if selected>=0: self.lib.setCurrentRow(selected)
         self.lib.blockSignals(False)
@@ -396,21 +631,21 @@ class Viewer(QMainWindow):
             item=self.model_cards_layout.takeAt(0); widget=item.widget()
             if widget: widget.deleteLater()
         self.model_cards=[]
-        for index,row in enumerate(self.rows):
+        for index,row in enumerate(self.visible_rows):
             card=QToolButton(); card.setObjectName('modelCard'); card.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon); card.setIconSize(QSize(150,78)); card.setFixedSize(176,112); card.setText(self._localized_name(row)); card.setToolTip(self._localized_name(row)); card.setCheckable(True); card.setChecked(row==self.active)
             if row.thumbnail and row.thumbnail.is_file(): card.setIcon(QIcon(QPixmap(str(row.thumbnail))))
             card.clicked.connect(lambda checked=False,i=index:self._select_menu_model(i)); self.model_cards_layout.addWidget(card); self.model_cards.append(card)
         self.model_cards_layout.addStretch(1)
-        self.model_cards_scroll.setVisible(bool(self.rows))
+        self.model_cards_scroll.setVisible(bool(self.visible_rows))
     def _select_menu_model(self,index):
-        if index<0 or index>=len(self.rows): return
+        if index<0 or index>=len(self.visible_rows): return
         self.select_model(index)
         self.lib.blockSignals(True)
         self.lib.setCurrentRow(index)
         self.lib.blockSignals(False)
         self._sync_model_menu()
     def _sync_model_menu(self):
-        for i,card in enumerate(getattr(self,'model_cards',[])): card.setChecked(i<len(self.rows) and self.rows[i]==self.active)
+        for i,card in enumerate(getattr(self,'model_cards',[])): card.setChecked(i<len(self.visible_rows) and self.visible_rows[i]==self.active)
     def add_databases(self):
         files,_=QFileDialog.getOpenFileNames(self,self.t('add'),str(self.root),'SQLite (*.db *.sqlite *.sqlite3)')
         if files: self.roots.extend(Path(x) for x in files); self.scan()
@@ -418,11 +653,11 @@ class Viewer(QMainWindow):
         folder=QFileDialog.getExistingDirectory(self,self.t('scan'),str(self.root))
         if folder: self.roots.append(Path(folder)); self.scan()
     def select_model(self,index):
-        if index<0 or index>=len(self.rows): return
-        self.active=self.rows[index]
+        if index<0 or index>=len(self.visible_rows): return
+        self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.selected_scene_body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
             self.body=pb.loadURDF(str(self.active.urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
@@ -440,11 +675,23 @@ class Viewer(QMainWindow):
             for i,name,lo,hi in self.joints:
                 home=self._joint_home(name,lo,hi)
                 if home is not None: pb.resetJointState(self.body,i,home,physicsClientId=self.client)
+            self._load_scene_objects()
             self._fit_camera()
             self._joint_widgets(); self._dimension_widgets(); self.render()
         except Exception as e:
             print(f'Model load error: {e}',file=sys.stderr)
             QMessageBox.critical(self,'Load error',str(e))
+    def _load_scene_objects(self):
+        try:
+            connection=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
+            rows=connection.execute('SELECT object_key,urdf_path,x,y,z,roll,pitch,yaw FROM scene_objects WHERE model_id=?',(self.active.ident,)).fetchall(); connection.close()
+        except Exception: return
+        for key,path,x,y,z,roll,pitch,yaw in rows:
+            asset=(self.active.db.parent/path).resolve()
+            if not asset.is_file(): continue
+            orientation=pb.getQuaternionFromEuler((roll,pitch,yaw))
+            body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=True,physicsClientId=self.client)
+            self.scene_bodies[body]=key
     def _joint_widgets(self):
         while self.move_layout.count():
             item=self.move_layout.takeAt(0); w=item.widget(); w and w.deleteLater()
@@ -514,12 +761,13 @@ class Viewer(QMainWindow):
         if checked:
             for other,button in self.axis_rotation_buttons.items():
                 if other!=axis: button.setChecked(False)
-            self.auto_rotation_axis=axis
-            self._rotation_last_tick=time.monotonic()
-            self.rotation_timer.start()
+            self.auto_rotation_axis=None; self.rotation_timer.stop()
+            self.axis_handle.set_axis(axis); self.axis_handle.show()
+            self.axis_handle.move((self.view.width()-self.axis_handle.width())//2,(self.view.height()-self.axis_handle.height())//2); self.axis_handle.raise_()
         elif self.auto_rotation_axis==axis:
             self.auto_rotation_axis=None
             self.rotation_timer.stop()
+            self.axis_handle.hide()
     def _auto_rotate(self):
         axis=self.auto_rotation_axis
         if axis not in self.axis_rotation_buttons or not self.axis_rotation_buttons[axis].isChecked():
@@ -528,7 +776,9 @@ class Viewer(QMainWindow):
         elapsed=max(0.0,min(0.05,now-self._rotation_last_tick))
         self._rotation_last_tick=now
         step=24.0*elapsed
-        if axis=='X': self.rotate(0,0,step)
+        if self.selected_scene_body is not None:
+            self._rotate_scene_body(self.selected_scene_body,axis.lower(),step)
+        elif axis=='X': self.rotate(0,0,step)
         elif axis=='Y': self.rotate(0,step,0)
         elif axis=='Z': self.rotate(step,0,0)
     def _toolbar_icon(self, kind):
@@ -556,8 +806,24 @@ class Viewer(QMainWindow):
             if kind=='front': painter.drawLine(6,10,22,10)
             elif kind=='side': painter.drawLine(14,5,14,23)
             else: painter.drawRect(9,9,10,10)
+        elif kind=='library':
+            painter.drawRoundedRect(4,5,18,5,1,1); painter.drawRoundedRect(4,12,18,5,1,1); painter.drawRoundedRect(4,19,18,5,1,1)
+        elif kind=='move':
+            for y,x in ((6,10),(14,18),(22,7)):
+                painter.drawLine(4,y,24,y); painter.drawEllipse(x-2,y-2,4,4)
+        elif kind=='info':
+            painter.drawEllipse(3,3,22,22); font=painter.font(); font.setPixelSize(18); font.setBold(True); painter.setFont(font); painter.drawText(pixmap.rect(),Qt.AlignmentFlag.AlignCenter,'i')
+        elif kind=='material':
+            painter.drawRect(6,7,16,16); painter.drawLine(6,7,13,3); painter.drawLine(22,7,15,3); painter.drawLine(13,3,15,3); painter.drawLine(14,7,14,23)
+        elif kind=='build':
+            painter.drawLine(6,22,22,6); painter.drawEllipse(3,18,7,7); painter.drawRect(17,3,7,7)
+        elif kind=='language':
+            painter.drawEllipse(3,3,22,22); painter.drawLine(3,14,25,14); painter.drawLine(14,3,14,25); painter.drawArc(7,3,14,22,90*16,180*16); painter.drawArc(7,3,14,22,270*16,180*16)
+        elif kind=='print':
+            painter.drawRect(6,3,16,8); painter.drawRect(4,10,20,11); painter.drawRect(8,17,12,8); painter.drawLine(19,13,21,13)
         painter.end(); return QIcon(pixmap)
     def pan_view(self,dx,dy):
+        if self.selected_scene_body is not None: self.drag_scene_object(dx*80,-dy*80); return
         self.target[0]+=dx; self.target[2]+=dy; self.render()
     def _camera(self):
         return pb.computeViewMatrixFromYawPitchRoll(self.target,self.camera_dist,self.camera_yaw,self.camera_pitch,self.camera_roll,2)
@@ -566,6 +832,9 @@ class Viewer(QMainWindow):
         bounds=[]
         for link in range(-1,pb.getNumJoints(self.body,physicsClientId=self.client)):
             try: bounds.append(pb.getAABB(self.body,link,physicsClientId=self.client))
+            except Exception: pass
+        for body in self.scene_bodies:
+            try: bounds.append(pb.getAABB(body,-1,physicsClientId=self.client))
             except Exception: pass
         if not bounds: return
         mins=[min(box[0][axis] for box in bounds) for axis in range(3)]
@@ -586,15 +855,31 @@ class Viewer(QMainWindow):
                 self.camera_dist=float(distance); break
     def render(self):
         if self.body is None:return
-        w=max(480,self.view.width()); h=max(360,self.view.height()); proj=pb.computeProjectionMatrixFOV(45,w/h,0.05,20); view_matrix=self._camera()
-        img=pb.getCameraImage(w,h,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
-        self.view.segmentation=np.asarray(img[4],dtype=np.int32).reshape((h,w)).copy()
-        pixels=np.asarray(img[2],dtype=np.uint8).reshape((h,w,4)).copy()
-        seg=np.asarray(img[4],dtype=np.int32).reshape((h,w))
+        w=max(480,self.view.width()); h=max(360,self.view.height())
+        scale=min(self.render_scale,3840/w,3072/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
+        proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
+        img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
+        self.view.segmentation=np.asarray(img[4],dtype=np.int32).reshape((rh,rw)).copy()
+        pixels=np.asarray(img[2],dtype=np.uint8).reshape((rh,rw,4)).copy()
+        seg=np.asarray(img[4],dtype=np.int32).reshape((rh,rw))
         pixels[:,:,:3][seg<0]=np.array([250,250,248],dtype=np.uint8)
-        q=QImage(pixels.tobytes(),w,h,QImage.Format_RGBA8888).copy()
+        q=QImage(pixels.tobytes(),rw,rh,QImage.Format_RGBA8888).copy()
         self.view.setPixmap(QPixmap.fromImage(q).scaled(self.view.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
+        self.axis_handle.raise_()
+    def _body_at_view_position(self,x,y):
+        seg=self.view.segmentation; pix=self.view.pixmap()
+        if seg is None or pix is None: return None
+        ox=(self.view.width()-pix.width())/2; oy=(self.view.height()-pix.height())/2
+        px=int((x-ox)*seg.shape[1]/pix.width()); py=int((y-oy)*seg.shape[0]/pix.height())
+        if not (0<=px<seg.shape[1] and 0<=py<seg.shape[0]): return None
+        value=int(seg[py,px]); return None if value<0 else value & ((1<<24)-1)
     def pick_component(self,x,y):
+        body_id=self._body_at_view_position(x,y)
+        if body_id in self.scene_bodies:
+            self.selected_scene_body=body_id; self.statusBar().showMessage(f'{self.scene_bodies[body_id]} selected: drag to move or use the existing toolbar.'); return
+        if self.selected_scene_body is not None:
+            self.selected_scene_body=None; self.axis_handle.hide()
+            for button in self.axis_rotation_buttons.values(): button.setChecked(False)
         seg=self.view.segmentation; pix=self.view.pixmap()
         if self.body is None or seg is None or pix is None:return
         # QLabel centers KeepAspectRatio pixmaps; map the tap into the actual rendered image.
@@ -627,9 +912,28 @@ class Viewer(QMainWindow):
             if tick>=25: done.append(idx)
         for idx in done:self.animations.pop(idx,None)
         self.render()
-    def resizeEvent(self,e): super().resizeEvent(e); self.render()
-    def rotate(self,yaw,pitch,roll=0): self.camera_yaw=(self.camera_yaw+yaw)%360; self.camera_pitch=max(-89,min(89,self.camera_pitch+pitch)); self.camera_roll=(self.camera_roll+roll)%360; self.render()
-    def zoom(self,f): self.camera_dist=max(2,min(12,self.camera_dist*f)); self.render()
+    def drag_scene_object(self,dx,dy):
+        if self.selected_scene_body is None: return
+        position,orientation=pb.getBasePositionAndOrientation(self.selected_scene_body,physicsClientId=self.client)
+        updated=(position[0]+dx*0.002,position[1],max(0,position[2]-dy*0.002))
+        pb.resetBasePositionAndOrientation(self.selected_scene_body,updated,orientation,physicsClientId=self.client); self.render()
+    def _rotate_scene_body(self,body,axis,amount):
+        position,orientation=pb.getBasePositionAndOrientation(body,physicsClientId=self.client); angles=list(pb.getEulerFromQuaternion(orientation))
+        angles['xyz'.index(axis)]+=math.radians(amount)
+        pb.resetBasePositionAndOrientation(body,position,pb.getQuaternionFromEuler(angles),physicsClientId=self.client); self.render()
+    def _drop_axis_handle(self,axis,handle_rect):
+        body=self._body_at_view_position(handle_rect.center().x(),handle_rect.center().y())
+        if body in self.scene_bodies:
+            self.selected_scene_body=body; self._rotate_scene_body(body,axis.lower(),15); self.axis_handle.hide()
+            for button in self.axis_rotation_buttons.values(): button.setChecked(False)
+            self.statusBar().showMessage(f'{self.scene_bodies[body]} selected and rotated around {axis}.')
+    def resizeEvent(self,e):
+        super().resizeEvent(e); self.render()
+    def rotate(self,yaw,pitch,roll=0):
+        if self.selected_scene_body is not None: self._rotate_scene_body(self.selected_scene_body,'z',yaw+roll+pitch); return
+        self.camera_yaw=(self.camera_yaw+yaw)%360; self.camera_pitch=max(-89,min(89,self.camera_pitch+pitch)); self.camera_roll=(self.camera_roll+roll)%360; self.render()
+    def zoom(self,f):
+        self.camera_dist=max(2,min(12,self.camera_dist*f)); self.render()
     def preset(self,k):
         self.camera_pitch=-89 if k=='top' else 89 if k=='bottom' else -15
         # presets retain real camera/world orientation; geometry remains unmirrored
@@ -670,7 +974,7 @@ class Viewer(QMainWindow):
             painter.drawText(30,y,self.t('warning'))
             try:
                 c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
-                rs=c.execute('SELECT COALESCE(t.label,d.dimension_key)||\': \'||d.value_text||\' \'||d.unit||\' (\'||d.status||\')\' FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
+                rs=c.execute('SELECT COALESCE(t.label,d.dimension_key)||\': \'||d.value_text||\' \'||d.unit||\' (\'||CASE WHEN d.status=\'target\' THEN \'reference\' ELSE d.status END||\')\' FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
                 for j,(line,) in enumerate(rs[:12]): painter.drawText(30,y+28+j*22,line)
             except Exception: pass
         painter.end()
