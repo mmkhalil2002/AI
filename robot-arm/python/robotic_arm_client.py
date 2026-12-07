@@ -599,23 +599,16 @@ class Viewport(Qt.QLabel):
             painter.drawLine(start, end)
             # Show only the measurement number, centered on each terrain edge.
             label = f"{side_mm:.0f}"
-            edge_angle = math.degrees(math.atan2(end.y() - start.y(), end.x() - start.x()))
-            if edge_angle > 90:
-                edge_angle -= 180
-            elif edge_angle < -90:
-                edge_angle += 180
             midpoint = QtCore.QPointF((start.x() + end.x()) / 2,
                                       (start.y() + end.y()) / 2)
             metrics = painter.fontMetrics()
             text_width = metrics.horizontalAdvance(label) + 8
             text_height = metrics.height()
-            painter.save()
-            painter.translate(midpoint)
-            painter.rotate(edge_angle)
             painter.setPen(label_color)
-            text_rect = QtCore.QRectF(-text_width / 2, -text_height / 2, text_width, text_height)
+            text_rect = QtCore.QRectF(midpoint.x() - text_width / 2,
+                                      midpoint.y() - text_height / 2,
+                                      text_width, text_height)
             painter.drawText(text_rect, QtCore.Qt.AlignmentFlag.AlignCenter, label)
-            painter.restore()
 
     @staticmethod
     def visible_edge(first, second):
