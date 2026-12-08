@@ -51,6 +51,10 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | Ladder removal | Removed the ladder URDF link, fixed joint, visual geometry, collision geometry, and four ladder-specific mesh/material assets. |
 | Lower side guardrail | Replaced the two lower short-side guard segments with one continuous 1.50 m guardrail, including matching collision geometry. |
 | Separate ladder object | The existing ladder remains a separate URDF scene object, now attached at the right short end rather than along the drawer/trundle long side. It remains pointer/touch draggable and uses the existing X/Y/Z toolbar controls. |
+| Ladder rotation body | Load scene objects as non-fixed movable bodies so drag and X/Y/Z orientation updates are applied directly to the ladder. |
+| Ladder rotation smoke check | Passed: loaded the model offscreen, selected the standalone ladder, triggered Rotate X, and verified that its PyBullet base orientation changed. |
+| Automatic axis rotation | Restored automatic X/Y/Z rotation: selecting an axis starts the timer and selecting it again stops it. It rotates the selected movable ladder, or the bed itself when no ladder is selected; the room remains stationary. |
+| Rotation performance | Automatic rotation now renders at a capped 10 fps with a temporary 1.5×/1920 × 1536 preview; stopping returns immediately to the configured static quality. |
 | Bed variants | Renamed the model cards to `bunkbed-2up-2down-steel` and `bunkbed-2up-2down-wood`; placed the wood package at `models/bed/bunk-bed-wood/`. The wood frame is distinct while its external metal ladder remains unchanged; the model-load/render smoke check passed. |
 | Exit control | Added an icon-only Exit button to the header. |
 | Steel distinction and room environment | Added regular factory-hole visual details to the steel-only frame. The generic scene now includes a floor, two walls, framed wall art and a ceiling light fixture; the steel room scene smoke check passed. |

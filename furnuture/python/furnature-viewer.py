@@ -324,9 +324,9 @@ class Viewer(QMainWindow):
     def __init__(self, roots):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
         self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.timeout.connect(self._animate); self.animations={}
-        self.auto_rotation_axis=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
+        self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
         self._build(); self.scan()
     def t(self,k): return TR[self.language].get(k,k)
@@ -779,7 +779,7 @@ class Viewer(QMainWindow):
         self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
             self.body=pb.loadURDF(str(self.active.urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
@@ -814,7 +814,8 @@ class Viewer(QMainWindow):
             if not asset.is_file(): continue
             orientation=pb.getQuaternionFromEuler((roll,pitch,yaw))
             scale=0.91315 if key=='portable_ladder' else 1.0
-            body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=True,globalScaling=scale,physicsClientId=self.client)
+            # Scene objects are directly positioned by the viewer, so they must not be fixed-base bodies.
+            body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=False,globalScaling=scale,physicsClientId=self.client)
             self.scene_bodies[body]=key
     def _load_room_environment(self):
         surfaces=(([5.0,5.0,0.05],[0,0,-0.06],[0.63,0.55,0.44,1]),
@@ -894,26 +895,43 @@ class Viewer(QMainWindow):
         if checked:
             for other,button in self.axis_rotation_buttons.items():
                 if other!=axis: button.setChecked(False)
-            self.auto_rotation_axis=None; self.rotation_timer.stop()
-            self.axis_handle.set_axis(axis); self.axis_handle.show()
-            self.axis_handle.move((self.view.width()-self.axis_handle.width())//2,(self.view.height()-self.axis_handle.height())//2); self.axis_handle.raise_()
+            self.axis_handle.hide()
+            # The last clicked object decides whether the bed or ladder is rotated.
+            self.auto_rotation_body=self.selected_scene_body if self.rotation_target=='scene' and self.selected_scene_body in self.scene_bodies else None
+            self.auto_rotation_axis=axis; self._rotation_last_tick=time.monotonic()
+            if self.auto_rotation_body is not None:
+                self._rotate_scene_body(self.auto_rotation_body,axis.lower(),8)
+            else:
+                self._rotate_model_body(axis.lower(),8)
+            self.rotation_timer.setInterval(100); self.rotation_timer.start()
+            self.statusBar().showMessage(f'Automatic rotation around {axis} is on. Click the same axis to stop.')
         elif self.auto_rotation_axis==axis:
-            self.auto_rotation_axis=None
-            self.rotation_timer.stop()
+            self.auto_rotation_axis=None; self.auto_rotation_body=None
+            self.rotation_timer.stop(); self.rotation_timer.setInterval(16); self.render()
             self.axis_handle.hide()
     def _auto_rotate(self):
         axis=self.auto_rotation_axis
         if axis not in self.axis_rotation_buttons or not self.axis_rotation_buttons[axis].isChecked():
-            self.auto_rotation_axis=None; self.rotation_timer.stop(); return
+            self.auto_rotation_axis=None; self.auto_rotation_body=None; self.rotation_timer.stop(); return
         now=time.monotonic()
-        elapsed=max(0.0,min(0.05,now-self._rotation_last_tick))
+        elapsed=max(0.0,min(0.15,now-self._rotation_last_tick))
         self._rotation_last_tick=now
         step=24.0*elapsed
-        if self.selected_scene_body is not None:
-            self._rotate_scene_body(self.selected_scene_body,axis.lower(),step)
-        elif axis=='X': self.rotate(0,0,step)
-        elif axis=='Y': self.rotate(0,step,0)
-        elif axis=='Z': self.rotate(step,0,0)
+        if self.auto_rotation_body in self.scene_bodies:
+            self._rotate_scene_body(self.auto_rotation_body,axis.lower(),step)
+        else:
+            self._rotate_model_body(axis.lower(),step)
+    def _rotate_model_body(self, axis, degrees):
+        """Rotate the loaded furniture about its own base; the room stays fixed."""
+        if self.body is None:
+            return
+        position,orientation=pb.getBasePositionAndOrientation(self.body,physicsClientId=self.client)
+        radians=math.radians(degrees)
+        euler={'x':(radians,0,0),'y':(0,radians,0),'z':(0,0,radians)}[axis]
+        delta=pb.getQuaternionFromEuler(euler)
+        updated=pb.multiplyTransforms((0,0,0),delta,(0,0,0),orientation)[1]
+        pb.resetBasePositionAndOrientation(self.body,position,updated,physicsClientId=self.client)
+        self.render()
     def _toolbar_icon(self, kind):
         pixmap=QPixmap(28,28); pixmap.fill(Qt.GlobalColor.transparent)
         painter=QPainter(pixmap); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -993,7 +1011,10 @@ class Viewer(QMainWindow):
     def render(self):
         if self.body is None:return
         w=max(480,self.view.width()); h=max(360,self.view.height())
-        scale=min(self.render_scale,3840/w,3072/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
+        # Keep still images sharp; use a responsive preview while automatic rotation is running.
+        max_w,max_h=(1920,1536) if self.auto_rotation_axis else (3840,3072)
+        requested_scale=min(self.render_scale,1.5) if self.auto_rotation_axis else self.render_scale
+        scale=min(requested_scale,max_w/w,max_h/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
         proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
         img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
         self.view.segmentation=np.asarray(img[4],dtype=np.int32).reshape((rh,rw)).copy()
@@ -1013,7 +1034,7 @@ class Viewer(QMainWindow):
     def pick_component(self,x,y):
         body_id=self._body_at_view_position(x,y)
         if body_id in self.scene_bodies:
-            self.selected_scene_body=body_id; self.statusBar().showMessage(f'{self.scene_bodies[body_id]} selected: drag to move or use the existing toolbar.'); return
+            self.selected_scene_body=body_id; self.rotation_target='scene'; self.statusBar().showMessage(f'{self.scene_bodies[body_id]} selected: drag to move or use the existing toolbar.'); return
         if self.selected_scene_body is not None:
             self.selected_scene_body=None; self.axis_handle.hide()
             for button in self.axis_rotation_buttons.values(): button.setChecked(False)
@@ -1027,6 +1048,7 @@ class Viewer(QMainWindow):
         if value<0:return
         body_id=value & ((1<<24)-1); link=(value>>24)-1
         if body_id!=self.body:return
+        self.rotation_target='bed'
         link_name=next((name for name,index in self.link_indices.items() if index==link),'')
         if any(token in link_name.lower() for token in ('mattress','pillow')):
             self.selected_color_link=link
@@ -1069,9 +1091,10 @@ class Viewer(QMainWindow):
         updated=(position[0]+dx*0.002,position[1],max(0,position[2]-dy*0.002))
         pb.resetBasePositionAndOrientation(self.selected_scene_body,updated,orientation,physicsClientId=self.client); self.render()
     def _rotate_scene_body(self,body,axis,amount):
-        position,orientation=pb.getBasePositionAndOrientation(body,physicsClientId=self.client); angles=list(pb.getEulerFromQuaternion(orientation))
-        angles['xyz'.index(axis)]+=math.radians(amount)
-        pb.resetBasePositionAndOrientation(body,position,pb.getQuaternionFromEuler(angles),physicsClientId=self.client); self.render()
+        position,orientation=pb.getBasePositionAndOrientation(body,physicsClientId=self.client)
+        radians=math.radians(amount); euler={'x':(radians,0,0),'y':(0,radians,0),'z':(0,0,radians)}[axis]
+        updated=pb.multiplyTransforms((0,0,0),pb.getQuaternionFromEuler(euler),(0,0,0),orientation)[1]
+        pb.resetBasePositionAndOrientation(body,position,updated,physicsClientId=self.client); self.render()
     def _drop_axis_handle(self,axis,handle_rect):
         body=self._body_at_view_position(handle_rect.center().x(),handle_rect.center().y())
         if body in self.scene_bodies:
@@ -1095,7 +1118,9 @@ class Viewer(QMainWindow):
             if index>=0: self.select_model(index)
             return
         self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0
-        self.rotation_timer.stop(); self.auto_rotation_axis=None; self._rotation_last_tick=0.0
+        if self.body is not None:
+            pb.resetBasePositionAndOrientation(self.body,(0,0,0),(0,0,0,1),physicsClientId=self.client)
+        self.rotation_timer.stop(); self.rotation_timer.setInterval(16); self.auto_rotation_axis=None; self.auto_rotation_body=None; self._rotation_last_tick=0.0
         for button in self.axis_rotation_buttons.values(): button.setChecked(False)
         self.timer.stop(); self.animations.clear()
         joint_meta={idx:(name,lo,hi) for idx,name,lo,hi in self.joints}
