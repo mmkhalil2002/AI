@@ -3,6 +3,9 @@
   <material name="steel">
     <color rgba="0.22 0.24 0.27 1" />
   </material>
+  <material name="steel_hole">
+    <color rgba="0.72 0.75 0.78 1" />
+  </material>
   <material name="silver">
     <color rgba="0.78 0.81 0.84 1" />
   </material>
@@ -152,287 +155,287 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 -0.45 1.84" rpy="0 0 0" />
+      <origin xyz="0 -0.45 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_side_support.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 -0.45 1.84" rpy="0 0 0" />
+      <origin xyz="0 -0.45 1.655" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.06 0.06" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 0.45 1.84" rpy="0 0 0" />
+      <origin xyz="0 0.45 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_side_support.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 0.45 1.84" rpy="0 0 0" />
+      <origin xyz="0 0.45 1.655" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.06 0.06" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.97 0 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 0 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.592105 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.97 0 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 0 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.08 0.9 0.06" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.97 0 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 0 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.592105 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.97 0 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 0 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.08 0.9 0.06" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 -0.75 2.13" rpy="0 0 0" />
+      <origin xyz="0 -0.75 1.945" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 -0.75 2.13" rpy="0 0 0" />
+      <origin xyz="0 -0.75 1.945" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 -0.75 2.235" rpy="0 0 0" />
+      <origin xyz="0 -0.75 2.05" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 -0.75 2.235" rpy="0 0 0" />
+      <origin xyz="0 -0.75 2.05" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 -0.75 2.325" rpy="0 0 0" />
+      <origin xyz="0 -0.75 2.14" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 -0.75 2.325" rpy="0 0 0" />
+      <origin xyz="0 -0.75 2.14" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 0.75 2.13" rpy="0 0 0" />
+      <origin xyz="0 0.75 1.945" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 0.75 2.13" rpy="0 0 0" />
+      <origin xyz="0 0.75 1.945" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 0.75 2.235" rpy="0 0 0" />
+      <origin xyz="0 0.75 2.05" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 0.75 2.235" rpy="0 0 0" />
+      <origin xyz="0 0.75 2.05" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 0.75 2.325" rpy="0 0 0" />
+      <origin xyz="0 0.75 2.14" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_long_guard.obj" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0 0.75 2.325" rpy="0 0 0" />
+      <origin xyz="0 0.75 2.14" rpy="0 0 0" />
       <geometry>
         <box size="2.02 0.05 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.98 0 2.13" rpy="0 0 0" />
+      <origin xyz="-0.98 0 1.945" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_end_guard.obj" scale="1 1.5 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.98 0 2.13" rpy="0 0 0" />
+      <origin xyz="-0.98 0 1.945" rpy="0 0 0" />
       <geometry>
         <box size="0.05 1.5 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.98 0 2.235" rpy="0 0 0" />
+      <origin xyz="-0.98 0 2.05" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_end_guard.obj" scale="1 1.5 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.98 0 2.235" rpy="0 0 0" />
+      <origin xyz="-0.98 0 2.05" rpy="0 0 0" />
       <geometry>
         <box size="0.05 1.5 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.98 0 2.325" rpy="0 0 0" />
+      <origin xyz="-0.98 0 2.14" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_end_guard.obj" scale="1 1.5 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.98 0 2.325" rpy="0 0 0" />
+      <origin xyz="-0.98 0 2.14" rpy="0 0 0" />
       <geometry>
         <box size="0.05 1.5 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 0 2.13" rpy="0 0 0" />
+      <origin xyz="0.98 0 1.945" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_end_guard.obj" scale="1 1.5 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 0 2.13" rpy="0 0 0" />
+      <origin xyz="0.98 0 1.945" rpy="0 0 0" />
       <geometry>
         <box size="0.05 1.5 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 -0.5525 2.235" rpy="0 0 0" />
+      <origin xyz="0.98 -0.5525 2.05" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_access_guard.obj" scale="1 1.64583 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 -0.5525 2.235" rpy="0 0 0" />
+      <origin xyz="0.98 -0.5525 2.05" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.395 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 -0.5525 2.325" rpy="0 0 0" />
+      <origin xyz="0.98 -0.5525 2.14" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_access_guard.obj" scale="1 1.64583 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 -0.5525 2.325" rpy="0 0 0" />
+      <origin xyz="0.98 -0.5525 2.14" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.395 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 0.3975 2.235" rpy="0 0 0" />
+      <origin xyz="0.98 0.3975 2.05" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_access_guard.obj" scale="1 2.9375 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 0.3975 2.235" rpy="0 0 0" />
+      <origin xyz="0.98 0.3975 2.05" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.705 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.98 0.3975 2.325" rpy="0 0 0" />
+      <origin xyz="0.98 0.3975 2.14" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_access_guard.obj" scale="1 2.9375 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.98 0.3975 2.325" rpy="0 0 0" />
+      <origin xyz="0.98 0.3975 2.14" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.705 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.97 -0.62 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 -0.62 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.291667 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.97 -0.62 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 -0.62 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.28 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.97 0.62 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 0.62 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.291667 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="-0.97 0.62 1.84" rpy="0 0 0" />
+      <origin xyz="-0.97 0.62 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.28 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.97 -0.62 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 -0.62 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.291667 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.97 -0.62 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 -0.62 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.28 0.05" />
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.97 0.62 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 0.62 1.655" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_crossmember.obj" scale="1 0.291667 1" />
       </geometry>
       <material name="steel" />
     </visual>
     <collision>
-      <origin xyz="0.97 0.62 1.84" rpy="0 0 0" />
+      <origin xyz="0.97 0.62 1.655" rpy="0 0 0" />
       <geometry>
         <box size="0.05 0.28 0.05" />
       </geometry>
@@ -504,21 +507,21 @@
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 -0.805 1.84" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 -0.805 1.655" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 -0.805 2.13" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 -0.805 1.945" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 -0.805 2.325" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 -0.805 2.14" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
@@ -532,21 +535,21 @@
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 0.805 1.84" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 0.805 1.655" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 0.805 2.13" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 0.805 1.945" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 0.805 2.325" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 0.805 2.14" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
@@ -560,21 +563,21 @@
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 -0.805 1.84" rpy="1.5708 0 0" />
+      <origin xyz="1.01 -0.805 1.655" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 -0.805 2.13" rpy="1.5708 0 0" />
+      <origin xyz="1.01 -0.805 1.945" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 -0.805 2.325" rpy="1.5708 0 0" />
+      <origin xyz="1.01 -0.805 2.14" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
@@ -588,49 +591,49 @@
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 0.805 1.84" rpy="1.5708 0 0" />
+      <origin xyz="1.01 0.805 1.655" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 0.805 2.13" rpy="1.5708 0 0" />
+      <origin xyz="1.01 0.805 1.945" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 0.805 2.325" rpy="1.5708 0 0" />
+      <origin xyz="1.01 0.805 2.14" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 -0.805 2.235" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 -0.805 2.05" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="-1.01 0.805 2.235" rpy="1.5708 0 0" />
+      <origin xyz="-1.01 0.805 2.05" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 -0.805 2.235" rpy="1.5708 0 0" />
+      <origin xyz="1.01 -0.805 2.05" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
       <material name="silver" />
     </visual>
     <visual>
-      <origin xyz="1.01 0.805 2.235" rpy="1.5708 0 0" />
+      <origin xyz="1.01 0.805 2.05" rpy="1.5708 0 0" />
       <geometry>
         <cylinder radius="0.012" length="0.008" />
       </geometry>
@@ -667,14 +670,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.8 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.8 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="-0.8 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.8 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -693,14 +696,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.6 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.6 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="-0.6 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.6 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -719,14 +722,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.4 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.4 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="-0.4 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.4 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -745,14 +748,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="-0.2 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.2 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="-0.2 0 1.8575" rpy="0 0 0" />
+      <origin xyz="-0.2 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -771,14 +774,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="0 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -797,14 +800,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.2 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.2 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="0.2 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.2 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -823,14 +826,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.4 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.4 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="0.4 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.4 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -849,14 +852,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.6 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.6 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="0.6 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.6 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -875,14 +878,14 @@
       </geometry>
     </collision>
     <visual>
-      <origin xyz="0.8 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.8 0 1.6725" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_oak_slat.obj" />
       </geometry>
       <material name="oak" />
     </visual>
     <collision>
-      <origin xyz="0.8 0 1.8575" rpy="0 0 0" />
+      <origin xyz="0.8 0 1.6725" rpy="0 0 0" />
       <geometry>
         <box size="0.075 0.86 0.025" />
       </geometry>
@@ -925,14 +928,14 @@
       <inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1" />
     </inertial>
     <visual>
-      <origin xyz="0 0 1.995" rpy="0 0 0" />
+      <origin xyz="0 0 1.81" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/upper_quilted_mattress.obj" />
       </geometry>
       <material name="blue_fabric" />
     </visual>
     <collision>
-      <origin xyz="0 0 1.995" rpy="0 0 0" />
+      <origin xyz="0 0 1.81" rpy="0 0 0" />
       <geometry>
         <box size="2 1.5 0.25" />
       </geometry>
@@ -1625,14 +1628,14 @@
       <inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1" />
     </inertial>
     <visual>
-      <origin xyz="-0.72 -0.35 2.2325" rpy="0 0 0" />
+      <origin xyz="-0.72 -0.35 2.0475" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/soft_pillow.obj" scale="1 1 1.5" />
       </geometry>
       <material name="blue_fabric" />
     </visual>
     <visual>
-      <origin xyz="-0.72 0.35 2.2325" rpy="0 0 0" />
+      <origin xyz="-0.72 0.35 2.0475" rpy="0 0 0" />
       <geometry>
         <mesh filename="meshes/soft_pillow.obj" scale="1 1 1.5" />
       </geometry>
@@ -1644,4 +1647,26 @@
     <child link="upper_pillows" />
     <origin xyz="0 0 0" rpy="0 0 0" />
   </joint>
+  <link name="steel_hole_detail">
+    <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.01"/><inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/></inertial>
+    <visual><origin xyz="-0.72 -0.786 0.58" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-0.36 -0.786 0.58" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0 -0.786 0.58" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0.36 -0.786 0.58" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0.72 -0.786 0.58" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-0.72 -0.786 1.945" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-0.36 -0.786 1.945" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0 -0.786 1.945" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0.36 -0.786 1.945" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="0.72 -0.786 1.945" rpy="1.5708 0 0"/><geometry><cylinder radius="0.028" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-1.055 -0.76 0.42" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-1.055 -0.76 0.92" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-1.055 -0.76 1.42" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="-1.055 -0.76 1.92" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="1.055 -0.76 0.42" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="1.055 -0.76 0.92" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="1.055 -0.76 1.42" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+    <visual><origin xyz="1.055 -0.76 1.92" rpy="1.5708 0 0"/><geometry><cylinder radius="0.016" length="0.008"/></geometry><material name="steel_hole"/></visual>
+  </link>
+  <joint name="steel_hole_detail_fixed" type="fixed"><parent link="base"/><child link="steel_hole_detail"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>
 </robot>

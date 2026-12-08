@@ -4,12 +4,13 @@ import os, sys, sqlite3, math, configparser, time
 from urllib.parse import quote_plus
 from pathlib import Path
 from dataclasses import dataclass
-from PySide6.QtCore import Qt, QTimer, QEvent, QSize, QPoint, QUrl
+from PySide6.QtCore import Qt, QTimer, QEvent, QSize, QPoint, QRect, QUrl
 from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPageSize, QPen, QIcon, QColor, QDesktopServices, QTransform
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QSlider, QVBoxLayout, QHBoxLayout, QGridLayout,
     QSplitter, QScrollArea, QFileDialog, QMessageBox, QMenu, QComboBox, QToolBar,
-    QGroupBox, QFormLayout, QCheckBox, QFrame, QToolButton, QDialog, QStackedWidget)
+    QGroupBox, QFormLayout, QCheckBox, QFrame, QToolButton, QDialog, QStackedWidget, QColorDialog,
+    QTabWidget)
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QPrintPreviewDialog
 import pybullet as pb
 import numpy as np
@@ -323,7 +324,7 @@ class Viewer(QMainWindow):
     def __init__(self, roots):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
         self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.scene_bodies={}; self.selected_scene_body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
@@ -385,6 +386,7 @@ class Viewer(QMainWindow):
                     ('front','',lambda:self.preset('front'),'Front view'),
                     ('side','',lambda:self.preset('left'),'Side view'),
                     ('top','',lambda:self.preset('top'),'Top view'),
+                    ('color','',self.choose_color,'Change the selected pillow or mattress color'),
                     ('reset','',self.reset_model,'Reset view')]
         for icon,label,fn,tip in view_tools:
             button=QToolButton(); button.setObjectName('viewButton'); button.setText(label); button.setToolTip(tip)
@@ -407,11 +409,12 @@ class Viewer(QMainWindow):
         self.model_title=QLabel(self.t('empty')); self.model_title.setObjectName('modelTitle'); header_layout.addWidget(self.model_title)
         self.category_combo=QComboBox(); self.category_combo.setObjectName('categoryCombo'); self.category_combo.setMinimumWidth(150); self.category_combo.setToolTip('Filter the library by room category'); self.category_combo.currentIndexChanged.connect(self._category_changed); header_layout.addWidget(self.category_combo)
         header_layout.addStretch()
-        self.material_btn=QToolButton(); self.material_btn.setObjectName('headerButton'); self.material_btn.setCheckable(True); self.material_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); self.material_btn.setIcon(self._toolbar_icon('material')); self.material_btn.setIconSize(QSize(24,24)); self.material_btn.setToolTip('Show recommended construction materials'); self.material_btn.clicked.connect(self._toggle_materials); header_layout.addWidget(self.material_btn)
+        self.material_btn=QToolButton(); self.material_btn.setObjectName('headerButton'); self.material_btn.setCheckable(True); self.material_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly); self.material_btn.setIcon(self._toolbar_icon('material')); self.material_btn.setIconSize(QSize(24,24)); self.material_btn.setToolTip('Show recommended construction materials'); self.material_btn.clicked.connect(self._toggle_materials); header_layout.addWidget(self.material_btn)
         self.build_dialog=self._make_build_dialog()
-        self.build_btn=QToolButton(); self.build_btn.setObjectName('headerButton'); self.build_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); self.build_btn.setIcon(self._toolbar_icon('build')); self.build_btn.setIconSize(QSize(24,24)); self.build_btn.clicked.connect(self._show_build_dialog); header_layout.addWidget(self.build_btn)
+        self.build_btn=QToolButton(); self.build_btn.setObjectName('headerButton'); self.build_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly); self.build_btn.setIcon(self._toolbar_icon('build')); self.build_btn.setIconSize(QSize(24,24)); self.build_btn.clicked.connect(self._show_build_dialog); header_layout.addWidget(self.build_btn)
         self.language_btn=QToolButton(); self.language_btn.setObjectName('headerButton'); self.language_btn.setIcon(self._toolbar_icon('language')); self.language_btn.setIconSize(QSize(24,24)); self.language_btn.setToolTip('Change interface language'); self.language_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.language_btn)
         self.print_btn=QToolButton(); self.print_btn.setObjectName('headerButton'); self.print_btn.setIcon(self._toolbar_icon('print')); self.print_btn.setIconSize(QSize(24,24)); self.print_btn.setToolTip('Print or export furniture views'); self.print_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); header_layout.addWidget(self.print_btn)
+        self.exit_btn=QToolButton(); self.exit_btn.setObjectName('headerButton'); self.exit_btn.setIcon(self._toolbar_icon('exit')); self.exit_btn.setIconSize(QSize(24,24)); self.exit_btn.setToolTip('Exit viewer'); self.exit_btn.setAccessibleName('Exit viewer'); self.exit_btn.clicked.connect(self.close); header_layout.addWidget(self.exit_btn)
         root_layout.addWidget(header); root_layout.addWidget(stage,1)
         footer=QFrame(); footer.setObjectName('footer'); footer_layout=QHBoxLayout(footer); footer_layout.setContentsMargins(10,5,10,5)
         self.status_label=QLabel(self.t('warning')); self.status_label.setObjectName('statusLabel'); footer_layout.addWidget(self.status_label,1)
@@ -513,12 +516,106 @@ class Viewer(QMainWindow):
             panel_width=reference.width()//4
             return reference.copy((number-1)*panel_width,0,panel_width,reference.height())
         return self.view.pixmap() if self.view.pixmap() else QPixmap()
+    def _structure_view_image(self, view_name, width=1020, height=540):
+        """Render a dimensioned architectural reference view without changing the live camera."""
+        if self.body is None:
+            return QPixmap()
+        angles={'front':(0,0),'side':(90,0),'top':(0,-90)}
+        yaw,pitch=angles[view_name]
+        projection=pb.computeProjectionMatrixFOV(35,width/height,0.05,30)
+        distance=max(3.6,self.camera_dist*1.12)
+        view=pb.computeViewMatrixFromYawPitchRoll(self.target,distance,yaw,pitch,0,2)
+        image=pb.getCameraImage(width,height,view,projection,renderer=pb.ER_TINY_RENDERER,
+            flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
+        pixels=np.asarray(image[2],dtype=np.uint8).reshape((height,width,4)).copy()
+        segmentation=np.asarray(image[4],dtype=np.int32).reshape((height,width))
+        body_ids=segmentation & ((1 << 24)-1)
+        model_pixels=body_ids==self.body
+        for scene_body in self.scene_bodies:
+            model_pixels |= body_ids==scene_body
+        # Keep these drawing views about the structure, not the decorative room.
+        pixels[:,:,:3][~model_pixels]=np.array([250,250,248],dtype=np.uint8)
+        drawing=QPixmap.fromImage(QImage(pixels.tobytes(),width,height,QImage.Format_RGBA8888).copy())
+        axes={'front':(0,2,'X','Z'),'side':(1,2,'Y','Z'),'top':(0,1,'X','Y')}[view_name]
+        ys,xs=np.where(model_pixels)
+        if not len(xs):
+            return drawing
+        left,right,top,bottom=xs.min(),xs.max(),ys.min(),ys.max()
+        painter=QPainter(drawing); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen=QPen(QColor('#b12020'),2); painter.setPen(pen)
+        font=painter.font(); font.setPixelSize(13); font.setBold(True); painter.setFont(font)
+        # Overall view-plane dimensions are drawn against the actual structure, not in a side table.
+        horizontal_y=min(height-20,bottom+30); painter.drawLine(left,horizontal_y,right,horizontal_y)
+        painter.drawLine(left,horizontal_y-7,left,horizontal_y+7); painter.drawLine(right,horizontal_y-7,right,horizontal_y+7)
+        vertical_x=max(16,left-32); painter.drawLine(vertical_x,top,vertical_x,bottom)
+        painter.drawLine(vertical_x-7,top,vertical_x+7,top); painter.drawLine(vertical_x-7,bottom,vertical_x+7,bottom)
+        all_bounds=[]
+        for link in range(-1,pb.getNumJoints(self.body,physicsClientId=self.client)):
+            try: all_bounds.append(pb.getAABB(self.body,link,physicsClientId=self.client))
+            except Exception: pass
+        for scene_body in self.scene_bodies:
+            try: all_bounds.append(pb.getAABB(scene_body,-1,physicsClientId=self.client))
+            except Exception: pass
+        if all_bounds:
+            overall=[(max(box[1][i] for box in all_bounds)-min(box[0][i] for box in all_bounds))*100 for i in range(3)]
+            painter.drawText((left+right)//2-48,horizontal_y+18,f'{axes[2]} = {overall[axes[0]]:.1f} cm')
+            painter.save(); painter.translate(vertical_x-6,(top+bottom)//2+44); painter.rotate(-90)
+            painter.drawText(0,0,f'{axes[3]} = {overall[axes[1]]:.1f} cm'); painter.restore()
+        component_pen=QPen(QColor('#0b5f83'),1); painter.setPen(component_pen)
+        small=painter.font(); small.setPixelSize(9); small.setBold(True); painter.setFont(small)
+        # Put the component measurement directly on its rendered envelope.
+        # A label is omitted when it cannot fit without covering another label.
+        label_rects=[]
+        for name,link in sorted(self.link_indices.items(),key=lambda item:item[1]):
+            try:
+                low,high=pb.getAABB(self.body,link,physicsClientId=self.client)
+            except Exception:
+                continue
+            values=[(high[i]-low[i])*100 for i in range(3)]
+            mask=(body_ids==self.body) & (((segmentation >> 24)-1)==link)
+            link_ys,link_xs=np.where(mask)
+            if not len(link_xs):
+                continue
+            x0,x1,y0,y1=link_xs.min(),link_xs.max(),link_ys.min(),link_ys.max()
+            painter.drawRect(x0,y0,max(1,x1-x0),max(1,y1-y0))
+            # Small or hidden details retain their outline but do not obscure the object with text.
+            if name=='frame' or (x1-x0)<80 or (y1-y0)<18:
+                continue
+            label=f'{name.replace("_"," ").title()}  {values[axes[0]]:.1f} x {values[axes[1]]:.1f}'
+            label_width=min(x1-x0-4,max(90,len(label)*5))
+            label_x=max(x0+2,(x0+x1-label_width)//2)
+            positions=(max(y0+13,(y0+y1)//2),y0+13,y1-2)
+            for label_y in positions:
+                rect=QRect(label_x,label_y-12,label_width,14)
+                if any(rect.intersects(other) for other in label_rects):
+                    continue
+                painter.fillRect(rect,QColor(228,244,250,235))
+                painter.drawText(rect,Qt.AlignmentFlag.AlignCenter,label)
+                label_rects.append(rect)
+                break
+        painter.end(); return drawing
+    def _structure_views_page(self):
+        page=QWidget(); outer=QVBoxLayout(page); outer.setContentsMargins(4,2,4,2); outer.setSpacing(7)
+        title=QLabel('Structure views and component dimensions' if self.language=='en' else '\u0645\u0633\u0627\u0642\u0637 \u0627\u0644\u0647\u064a\u0643\u0644 \u0648\u0623\u0628\u0639\u0627\u062f \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062a')
+        title.setObjectName('materialName'); title.setAlignment(Qt.AlignmentFlag.AlignCenter); outer.addWidget(title)
+        intro=QLabel('The red lines show the overall elevation dimensions. Each blue component envelope carries its own compact measurement label directly on the object.' if self.language=='en' else '\u062a\u0639\u0631\u0636 \u0627\u0644\u062e\u0637\u0648\u0637 \u0627\u0644\u062d\u0645\u0631\u0627\u0621 \u0623\u0628\u0639\u0627\u062f \u0627\u0644\u0645\u0646\u0638\u0631 \u0627\u0644\u0643\u0644\u064a\u0629. \u064a\u062d\u0645\u0644 \u0643\u0644 \u0625\u0637\u0627\u0631 \u0623\u0632\u0631\u0642 \u0642\u064a\u0627\u0633\u0647 \u0627\u0644\u0645\u062e\u062a\u0635\u0631 \u0645\u0628\u0627\u0634\u0631\u0629 \u0639\u0644\u0649 \u0627\u0644\u0645\u0643\u0648\u0646.')
+        intro.setWordWrap(True); intro.setStyleSheet('color:#596b80;font-size:11px'); outer.addWidget(intro)
+        tabs=QTabWidget(); labels={'front':'Front view','side':'Side view','top':'Top view'}
+        if self.language=='ar': labels={'front':'\u0627\u0644\u0645\u0646\u0638\u0631 \u0627\u0644\u0623\u0645\u0627\u0645\u064a','side':'\u0627\u0644\u0645\u0646\u0638\u0631 \u0627\u0644\u062c\u0627\u0646\u0628\u064a','top':'\u0627\u0644\u0645\u0646\u0638\u0631 \u0627\u0644\u0639\u0644\u0648\u064a'}
+        for view_name in ('front','side','top'):
+            host=QWidget(); row=QVBoxLayout(host); row.setContentsMargins(4,4,4,4); row.setSpacing(8)
+            image=QLabel(); image.setAlignment(Qt.AlignmentFlag.AlignCenter); image.setStyleSheet('background:#fafafa;border:1px solid #c6d3df;border-radius:5px;')
+            pixmap=self._structure_view_image(view_name)
+            if pixmap.isNull(): image.setText('Load a model to create this view.' if self.language=='en' else '\u062d\u0645\u0651\u0644 \u0646\u0645\u0648\u0630\u062c\u0627\u064b \u0644\u0625\u0646\u0634\u0627\u0621 \u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u0638\u0631.')
+            else: image.setPixmap(pixmap)
+            row.addWidget(image,1); tabs.addTab(host,labels[view_name])
+        outer.addWidget(tabs,1); return page
     def _make_build_dialog(self):
         words=BUILD_TEXT[self.language]
         dialog=QDialog(self); dialog.setWindowTitle(words['title']); dialog.resize(1080,760); dialog.setModal(False)
         layout=QVBoxLayout(dialog); layout.setContentsMargins(18,16,18,14); layout.setSpacing(10)
         heading=QLabel(words['title']); heading.setObjectName('materialsHeading'); heading.setAlignment(Qt.AlignmentFlag.AlignCenter); layout.addWidget(heading)
-        self.build_pages=QStackedWidget(); per_page=2
+        self.build_pages=QStackedWidget(); self.build_pages.addWidget(self._structure_views_page()); per_page=2
         dimensions=self._build_measurements().split(' | ')[:3]
         # Only show the accurate frame-assembly stages; connection hardware has its own detailed guide.
         for start in range(0,min(4,len(words['steps'])),per_page):
@@ -578,8 +675,8 @@ class Viewer(QMainWindow):
             else: a.triggered.connect(lambda:self.export('png'))
         self.language_btn.setText(''); self.language_btn.setIcon(self._toolbar_icon('language')); self.language_btn.setMenu(lm)
         self.print_btn.setText(''); self.print_btn.setIcon(self._toolbar_icon('print')); self.print_btn.setMenu(pm)
-        self.material_btn.setText(MATERIAL_TEXT[self.language]['button']); self.material_btn.setIcon(self._toolbar_icon('material'))
-        self.build_btn.setText(BUILD_TEXT[self.language]['button']); self.build_btn.setIcon(self._toolbar_icon('build'))
+        self.material_btn.setText(''); self.material_btn.setIcon(self._toolbar_icon('material'))
+        self.build_btn.setText(''); self.build_btn.setIcon(self._toolbar_icon('build'))
         self._relabel()
     def _relabel(self):
         self.library_dialog.setWindowTitle(self.t('library')); self.add_btn.setText(self.t('add')); self.scan_btn.setText(self.t('scan')); self.dim_group.setTitle(self.t('dimensions')); self.move_group.setTitle(self.t('movement')); self.controls_dialog.setWindowTitle(self.t('movement')); self.dim_dialog.setWindowTitle(self.t('dimensions')); self.view_dim_title.setText(self.t('dimensions')); self.status_label.setText(self.t('warning'))
@@ -682,7 +779,7 @@ class Viewer(QMainWindow):
         self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.selected_scene_body=None; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
             self.body=pb.loadURDF(str(self.active.urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
@@ -702,6 +799,7 @@ class Viewer(QMainWindow):
                 if home is not None: pb.resetJointState(self.body,i,home,physicsClientId=self.client)
             self._load_scene_objects()
             self._fit_camera()
+            self._load_room_environment()
             self._joint_widgets(); self._dimension_widgets(); self.render()
         except Exception as e:
             print(f'Model load error: {e}',file=sys.stderr)
@@ -715,8 +813,28 @@ class Viewer(QMainWindow):
             asset=(self.active.db.parent/path).resolve()
             if not asset.is_file(): continue
             orientation=pb.getQuaternionFromEuler((roll,pitch,yaw))
-            body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=True,physicsClientId=self.client)
+            scale=0.91315 if key=='portable_ladder' else 1.0
+            body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=True,globalScaling=scale,physicsClientId=self.client)
             self.scene_bodies[body]=key
+    def _load_room_environment(self):
+        surfaces=(([5.0,5.0,0.05],[0,0,-0.06],[0.63,0.55,0.44,1]),
+                  ([5.0,0.05,1.35],[0,3.3,1.35],[0.86,0.83,0.77,1]),
+                  ([0.05,5.0,1.35],[-3.4,0,1.35],[0.78,0.75,0.69,1]),
+                  ([5.0,5.0,0.05],[0,0,2.75],[0.92,0.90,0.85,1]))
+        for half_extents,position,color in surfaces:
+            visual=pb.createVisualShape(pb.GEOM_BOX,halfExtents=half_extents,rgbaColor=color,physicsClientId=self.client)
+            self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=visual,basePosition=position,physicsClientId=self.client))
+        picture_frame=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.78,0.03,0.54],rgbaColor=[0.36,0.19,0.08,1],physicsClientId=self.client)
+        picture=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.018,0.44],rgbaColor=[0.94,0.72,0.42,1],physicsClientId=self.client)
+        picture_hill=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.012,0.14],rgbaColor=[0.20,0.40,0.18,1],physicsClientId=self.client)
+        picture_sun=pb.createVisualShape(pb.GEOM_SPHERE,radius=0.09,rgbaColor=[1.0,0.88,0.28,1],physicsClientId=self.client)
+        light=pb.createVisualShape(pb.GEOM_SPHERE,radius=0.22,rgbaColor=[1.0,0.88,0.54,1],physicsClientId=self.client)
+        side_orientation=pb.getQuaternionFromEuler((0,0,math.pi/2))
+        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_frame,basePosition=[-3.24,-0.55,1.88],baseOrientation=side_orientation,physicsClientId=self.client))
+        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture,basePosition=[-3.20,-0.55,1.88],baseOrientation=side_orientation,physicsClientId=self.client))
+        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_hill,basePosition=[-3.17,-0.55,1.66],baseOrientation=side_orientation,physicsClientId=self.client))
+        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_sun,basePosition=[-3.16,-0.23,2.06],physicsClientId=self.client))
+        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=light,basePosition=[1.8,0,2.55],physicsClientId=self.client))
     def _joint_widgets(self):
         while self.move_layout.count():
             item=self.move_layout.takeAt(0); w=item.widget(); w and w.deleteLater()
@@ -757,21 +875,11 @@ class Viewer(QMainWindow):
                 if w: w.deleteLater()
         try:
             c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
-            rows=c.execute('SELECT d.dimension_key,d.value_text,d.unit,d.status,COALESCE(t.label,d.dimension_key) FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall()
-            notes=c.execute('SELECT text FROM model_notes WHERE model_id=? AND lang=? ORDER BY sort_order',(self.active.ident,self.language)).fetchall(); c.close()
-            for key,value,unit,status,label in rows:
+            rows=c.execute('SELECT d.dimension_key,d.value_text,d.unit,COALESCE(t.label,d.dimension_key) FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
+            for key,value,unit,label in rows:
                 for index,layout in enumerate(layouts):
-                    status_color='#ffbd72' if index else '#a12622'
-                    status_key=str(status).strip().lower()
-                    status_label=STATUS_LABELS.get(self.language,{}).get(status_key,status)
-                    status_line=f'<br><span style="color:{status_color}">{status_label}</span>' if status_key else ''
-                    w=QLabel(f'<b>{label}</b><br>{value} {unit}{status_line}')
+                    w=QLabel(f'<b>{label}</b><br>{value} {unit}')
                     w.setWordWrap(True)
-                    if index: w.setObjectName('dimensionValue')
-                    layout.addWidget(w)
-            for (note,) in notes:
-                for index,layout in enumerate(layouts):
-                    w=QLabel('? '+note); w.setWordWrap(True)
                     if index: w.setObjectName('dimensionValue')
                     layout.addWidget(w)
         except Exception:
@@ -816,6 +924,8 @@ class Viewer(QMainWindow):
             if kind.startswith('axis_'):
                 axis=kind[-1].upper(); font=painter.font(); font.setPixelSize(13); font.setBold(True); painter.setFont(font)
                 painter.drawText(pixmap.rect(),Qt.AlignmentFlag.AlignCenter,axis)
+        elif kind=='color':
+            painter.setBrush(QColor('#ffd429')); painter.drawEllipse(5,5,18,18); painter.setBrush(QColor('#075eef')); painter.drawEllipse(12,3,9,9); painter.setBrush(QColor('#cf3a62')); painter.drawEllipse(17,13,8,8)
         elif kind in ('zoom_in','zoom_out'):
             painter.drawEllipse(2,2,16,16); painter.drawLine(16,16,24,24)
             painter.drawLine(6,10,14,10)
@@ -846,6 +956,8 @@ class Viewer(QMainWindow):
             painter.drawEllipse(3,3,22,22); painter.drawLine(3,14,25,14); painter.drawLine(14,3,14,25); painter.drawArc(7,3,14,22,90*16,180*16); painter.drawArc(7,3,14,22,270*16,180*16)
         elif kind=='print':
             painter.drawRect(6,3,16,8); painter.drawRect(4,10,20,11); painter.drawRect(8,17,12,8); painter.drawLine(19,13,21,13)
+        elif kind=='exit':
+            painter.drawRect(4,4,14,20); painter.drawLine(13,14,25,14); painter.drawLine(21,10,25,14); painter.drawLine(21,18,25,14)
         painter.end(); return QIcon(pixmap)
     def pan_view(self,dx,dy):
         if self.selected_scene_body is not None: self.drag_scene_object(dx*80,-dy*80); return
@@ -915,6 +1027,11 @@ class Viewer(QMainWindow):
         if value<0:return
         body_id=value & ((1<<24)-1); link=(value>>24)-1
         if body_id!=self.body:return
+        link_name=next((name for name,index in self.link_indices.items() if index==link),'')
+        if any(token in link_name.lower() for token in ('mattress','pillow')):
+            self.selected_color_link=link
+            self.statusBar().showMessage(f'{link_name} selected: choose a color.')
+            self.choose_color(); return
         joint=self.pick_joint_by_link.get(link)
         if joint:
             i,name,lo,hi=joint
@@ -922,6 +1039,15 @@ class Viewer(QMainWindow):
             target=hi if abs(now-lo)<abs(now-hi) else lo
             self.animations[i]=(now,target,0)
             self.timer.start(14); self.statusBar().showMessage(self._joint_text(name)[0]); return
+    def choose_color(self):
+        if self.body is None or self.selected_color_link is None:
+            self.statusBar().showMessage('Select a pillow or mattress first.'); return
+        color=QColorDialog.getColor(QColor('#1f5ed9'),self,'Choose item color')
+        if not color.isValid(): return
+        rgba=[color.redF(),color.greenF(),color.blueF(),1.0]
+        pb.changeVisualShape(self.body,self.selected_color_link,rgbaColor=rgba,textureUniqueId=-1,physicsClientId=self.client)
+        self.color_changed=True
+        self.render(); self.statusBar().showMessage('Color updated for the selected item.')
     def _animate(self):
         if not self.animations:self.timer.stop(); return
         done=[]
@@ -964,6 +1090,10 @@ class Viewer(QMainWindow):
         # presets retain real camera/world orientation; geometry remains unmirrored
         self.camera_yaw={'front':0,'back':180,'left':90,'right':-90,'top':0,'bottom':0,'3d':45}.get(k,self.camera_yaw); self.render()
     def reset_model(self):
+        if self.color_changed:
+            index=next((i for i,row in enumerate(self.visible_rows) if row==self.active),-1)
+            if index>=0: self.select_model(index)
+            return
         self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0
         self.rotation_timer.stop(); self.auto_rotation_axis=None; self._rotation_last_tick=0.0
         for button in self.axis_rotation_buttons.values(): button.setChecked(False)
@@ -999,7 +1129,7 @@ class Viewer(QMainWindow):
             painter.drawText(30,y,self.t('warning'))
             try:
                 c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
-                rs=c.execute('SELECT COALESCE(t.label,d.dimension_key)||\': \'||d.value_text||\' \'||d.unit||\' (\'||CASE WHEN d.status=\'target\' THEN \'reference\' ELSE d.status END||\')\' FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
+                rs=c.execute('SELECT COALESCE(t.label,d.dimension_key)||\': \'||d.value_text||\' \'||d.unit FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
                 for j,(line,) in enumerate(rs[:12]): painter.drawText(30,y+28+j*22,line)
             except Exception: pass
         painter.end()

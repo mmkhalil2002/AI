@@ -51,14 +51,22 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | Ladder removal | Removed the ladder URDF link, fixed joint, visual geometry, collision geometry, and four ladder-specific mesh/material assets. |
 | Lower side guardrail | Replaced the two lower short-side guard segments with one continuous 1.50 m guardrail, including matching collision geometry. |
 | Separate ladder object | The existing ladder remains a separate URDF scene object, now attached at the right short end rather than along the drawer/trundle long side. It remains pointer/touch draggable and uses the existing X/Y/Z toolbar controls. |
+| Bed variants | Renamed the model cards to `bunkbed-2up-2down-steel` and `bunkbed-2up-2down-wood`; placed the wood package at `models/bed/bunk-bed-wood/`. The wood frame is distinct while its external metal ladder remains unchanged; the model-load/render smoke check passed. |
+| Exit control | Added an icon-only Exit button to the header. |
+| Steel distinction and room environment | Added regular factory-hole visual details to the steel-only frame. The generic scene now includes a floor, two walls, framed wall art and a ceiling light fixture; the steel room scene smoke check passed. |
+| Room-art placement | Replaced the blue black-framed placeholder with a warm landscape painting on the empty side wall, away from the bed. Enlarged the steel-only factory-hole details and changed them to bright metal for clear contrast. |
 | Ladder/guard contact check | Passed PyBullet load and transform check: both hook centers resolve to (0.98, -0.23, 2.13) m and (0.98, 0.23, 2.13) m on the first short-end guardrail bar; base is (1.45, 0, 0) m. |
+| Bedding color tool | Clicking a pillow or mattress opens the native color picker. The chosen color replaces the selected link's texture with a solid PyBullet visual color for the current session; the solid-color override smoke check passed. |
+| Reset color restoration | Reset reloads the active model after a color change, restoring original URDF textures and colors; the reset-color smoke check passed. |
 | Viewport resolution | `ultra` rendering now uses 4× supersampling, with a 3840 × 3072 internal-render cap (previously 3× and 2560 × 2048). Runtime visual/performance validation remains pending. |
+| Shared 270 cm ceiling layout | Lowered upper supports, slats, mattress, guardrails, related fastener details and upper pillows by 18.5 cm in both variants. This gives 76.5 cm each above the lower and upper mattresses under the illustrated 270 cm ceiling; the portable ladder is uniformly scaled to 0.91315 to meet the lowered guardrail. |
+| Build structure views | Added a first Build page with front, side and top dimensioned elevations. Red lines display each elevation's overall dimensions; blue component envelopes place compact live PyBullet AABB measurement labels directly on their objects, without a table or detached callouts. On-object labels use collision detection and are suppressed if an overlap cannot be avoided. |
 
 ## Unresolved checks
 
 - Desktop viewer launch and visual inspection of the model card and fixed bilingual dimensions.
 - Desktop visual inspection of the updated photo tiles at small window sizes; Amazon search links are constructed in-app but have not been opened or checked for live inventory.
-- Desktop visual inspection of Build window layout and its behavior when changing the interface language while the window is open.
+- Desktop visual inspection of the Build structure-view tabs, tables and their behavior when changing the interface language while the window is open.
 - Runtime syntax and UI smoke verification for the detailed aluminum build-guide update: the workspace has no `.venv` and the available Windows Python executable could not be launched by the sandbox (`Access is denied`). `git diff --check` passed.
 - Validate drawer/trundle clearances at closed, intermediate and full travel; collision blocking is not implemented.
 - Confirm the 235 cm rendered frame and 23 cm upper guard against the shared reference; the specification target for the guard is 30 cm.

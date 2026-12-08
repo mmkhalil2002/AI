@@ -11,7 +11,8 @@ All dimensions are in cm. Store canonical geometry in meters and convert to cm f
 | Main frame length | طول الهيكل | 210 |
 | Main frame width | عرض الهيكل | 160 |
 | Upper deck support span | عرض دعامة المستوى العلوي | 90 |
-| Overall height (image target) | الارتفاع الكلي المستهدف | 235 |
+| Overall frame height (post top) | الارتفاع الكلي للإطار | 235 |
+| Upper guardrail top | أعلى حاجز الحماية العلوي | 214 |
 | Upper double mattress (L × W × T) | مرتبة علوية مزدوجة لشخصين | 200 × 150 × 25 |
 | Lower double mattress | المرتبة السفلية لشخصين | 200 × 150 × 25 |
 | Pull-out mattress | المرتبة الإضافية القابلة للسحب | 200 × 150 × 25 |
@@ -19,13 +20,13 @@ All dimensions are in cm. Store canonical geometry in meters and convert to cm f
 | Trundle compartment | ارتفاع حيز السرير الإضافي | 35 (proposed) |
 | Vertical step spacing | المسافة الرأسية بين الدرجات | 18 nominal |
 | Guardrail above mattress | ارتفاع حاجز الأمان فوق المرتبة | 30 |
-| Lower clear headroom | الخلوص فوق المرتبة السفلية | 95 (target) |
+| Lower clear headroom | الخلوص فوق المرتبة السفلية | 76.5 (shared ceiling allocation) |
 
 The image specifies mattress sizes and height; the remaining dimensions are retained or proposed design parameters. Use three equal 62 cm drawer fronts with 3 cm gaps across the 192 cm usable lower-bed length. Each drawer body is 149 cm deep, with an overall front-to-back envelope of about 155 cm that fits inside the 160 cm outer frame width and corner posts. Widen only the upper mattress to 150 cm; leave the upper support and frame geometry unchanged at 90 cm, giving 30 cm of mattress overhang per side.
 
 ### Resolve dimensional conflicts explicitly
 
-Use this vertical stack: trundle compartment 0-35; drawer zone 35-55; lower support 55-61; lower mattress 61-86; clear headroom 86-181; upper support 181-187; upper mattress 187-212; upper guard top 235 cm. This matches the shared frame height without changing mattress thickness or lower clearances. It leaves 23 cm of guard above the mattress, below the 30 cm target; show both values in the fixed panel. Include wheel, platform and running clearances within the 35 cm trundle zone. Check actual usable internal width and length, including posts and fasteners.
+Use this vertical stack for a 270 cm ceiling: trundle compartment 0-35; drawer zone 35-55; lower support 55-61; lower mattress 61-86; lower clear headroom 86-162.5; upper support 162.5-168.5; upper mattress 168.5-193.5; upper clear headroom 193.5-270. This divides the available seated-space clearance equally at 76.5 cm per level. Upper guard top is 214 cm, leaving 20.5 cm above the mattress. Include wheel, platform and running clearances within the 35 cm trundle zone. Check actual usable internal width and length, including posts and fasteners.
 
 ## Metal frame layout and CGI appearance
 
@@ -42,7 +43,7 @@ Use this vertical stack: trundle compartment 0-35; drawer zone 35-55; lower supp
 
 ## Separate ladder scene object
 
-The frame URDF remains ladder-free. The ladder reference is loaded as a separate scene object from `ladder_reference.urdf`. Place it at the right short end, centered across the end guardrail, with both top hooks aligned to the first short-end guardrail bar at x=0.98 m, z=2.13 m. Its base pose is (1.45, 0, 0) m; rotate it toward the bed and scale its longitudinal geometry by 1.1541× so its feet remain at floor level. This scene placement is illustrative; the hooks are not a certified structural connection. Keep the object selectable and movable in the viewer.
+The frame URDF remains ladder-free. The ladder reference is loaded as a separate scene object from `ladder_reference.urdf`. Place it at the right short end, centered across the end guardrail, with both top hooks aligned to the first short-end guardrail bar at x=0.98 m, z=1.945 m. Its base pose is (1.45, 0, 0) m; scale it uniformly to 0.91315 so its feet remain at floor level while its hook height follows the lowered deck. This scene placement is illustrative; the hooks are not a certified structural connection. Keep the object selectable and movable in the viewer.
 
 ## Movable parts and viewer entry
 
