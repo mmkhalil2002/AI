@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<robot name="portable_ladder_reference">
+  <material name="aluminum"><color rgba="0.55 0.58 0.60 1"/></material>
+  <material name="black"><color rgba="0.06 0.07 0.08 1"/></material>
+  <material name="yellow"><color rgba="0.95 0.70 0.04 1"/></material>
+  <link name="portable_ladder">
+    <inertial><origin xyz="0 0 1.032042"/><mass value="8"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+    <visual><origin xyz="-0.23 0 1.054976"/><geometry><box size="0.045 0.06 2.109953"/></geometry><material name="aluminum"/></visual>
+    <visual><origin xyz="0.23 0 1.054976"/><geometry><box size="0.045 0.06 2.109953"/></geometry><material name="aluminum"/></visual>
+    <visual><origin xyz="-0.23 0 0.114671"/><geometry><box size="0.075 0.09 0.275211"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0.23 0 0.114671"/><geometry><box size="0.075 0.09 0.275211"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="-0.23 0 2.167289" rpy="0 0 0.45"/><geometry><box size="0.05 0.06 0.252277"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0.23 0 2.167289" rpy="0 0 -0.45"/><geometry><box size="0.05 0.06 0.252277"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 0.344014"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 0.688028"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 1.032042"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 1.376056"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 1.720070"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 2.018216"/><geometry><box size="0.48 0.09 0.045868"/></geometry><material name="black"/></visual>
+    <collision><origin xyz="0 0 1.089378"/><geometry><box size="0.52 0.10 2.236091"/></geometry></collision>
+  </link>
+</robot>

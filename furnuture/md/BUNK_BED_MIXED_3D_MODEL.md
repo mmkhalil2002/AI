@@ -40,9 +40,9 @@ Use this vertical stack: trundle compartment 0-35; drawer zone 35-55; lower supp
 - Use realistic curved pillow meshes, rounded mattress corners, quilted fabric normal maps, UV-mapped wood grain, roughness and metallic material properties, soft shadows and a clean white studio background. Avoid primitive block-only geometry, flat colors and blue simulation grids.
 - Prefer GLB with named component nodes and PBR materials for Panda3D rendering where supported by the existing viewer. Retain URDF and simplified collision meshes for movement/compatibility. If the current viewer lacks GLB/PBR support, report the gap rather than silently substituting a flat render. Keep visual and collision transforms synchronized.
 
-## Ladder omission
+## Separate ladder scene object
 
-This model intentionally has no ladder, access opening, ladder mounting plates, treads, rails, hooks or ladder collision geometry.
+The frame URDF remains ladder-free. The ladder reference is loaded as a separate scene object from `ladder_reference.urdf`. Place it at the right short end, centered across the end guardrail, with both top hooks aligned to the first short-end guardrail bar at x=0.98 m, z=2.13 m. Its base pose is (1.45, 0, 0) m; rotate it toward the bed and scale its longitudinal geometry by 1.1541× so its feet remain at floor level. This scene placement is illustrative; the hooks are not a certified structural connection. Keep the object selectable and movable in the viewer.
 
 ## Movable parts and viewer entry
 
@@ -81,7 +81,7 @@ Keep `config/.common-env`, existing BAT scripts and single `python/model_3d_view
 
 - Compare front, right side, top and perspective renders against reference and dimensional targets; verify actual upper width is 90 cm versus lower 150 cm.
 - Black frame, blue quilted bedding, two pillows at the short end of each level, three wood drawers and pale wheeled trundle are visible and realistic.
-- Upper rails and support slats are connected; no ladder or ladder access opening is present.
+- Upper rails and support slats are connected; the separate ladder scene object is positioned at the right short end and meets the first end guardrail bar.
 - No drawer or trundle obstruction; test each joint independently and together at closed, intermediate and full travel.
 - Verify bounding boxes, actual height, mattress support dimensions, guardrail height, and trundle clearances. Report discrepancies instead of hiding them.
 - Verify database discovery, thumbnail, bilingual switching without mirroring or state reset, fixed panels and printed orthographic views.
@@ -89,6 +89,6 @@ Keep `config/.common-env`, existing BAT scripts and single `python/model_3d_view
 
 All dimensions are visualization targets or provisional geometry. This specification is not a structural design or safety certification. Obtain qualified structural and bunk-bed safety review before manufacturing or use. The revised specification does not itself generate or test 3D assets.
 
-## Ladder removal
+## Ladder attachment update
 
-The current package intentionally contains no ladder link, ladder joint, ladder collision shapes, ladder meshes, treads, rails, hooks, or mounting plates. The surrounding upper guardrail geometry remains unchanged.
+The bed frame URDF has no ladder links or ladder collision geometry; the separate ladder scene URDF is stored as a database scene object. The final default base pose is (1.45, 0, 0) m at the right short end; both upper hook centers meet the first end guardrail bar. The scene object remains independently movable, so dragging it can separate the visual connection.

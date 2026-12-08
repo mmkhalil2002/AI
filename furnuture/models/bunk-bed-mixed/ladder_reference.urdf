@@ -4,19 +4,19 @@
   <material name="black"><color rgba="0.06 0.07 0.08 1"/></material>
   <material name="yellow"><color rgba="0.95 0.70 0.04 1"/></material>
   <link name="portable_ladder">
-    <inertial><origin xyz="0 0 0.9"/><mass value="8"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
-    <visual><origin xyz="-0.23 0 0.92"/><geometry><box size="0.045 0.06 1.84"/></geometry><material name="aluminum"/></visual>
-    <visual><origin xyz="0.23 0 0.92"/><geometry><box size="0.045 0.06 1.84"/></geometry><material name="aluminum"/></visual>
-    <visual><origin xyz="-0.23 0 0.10"/><geometry><box size="0.075 0.09 0.24"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="0.23 0 0.10"/><geometry><box size="0.075 0.09 0.24"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="-0.23 0 1.89" rpy="0 0 0.45"/><geometry><box size="0.05 0.06 0.22"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="0.23 0 1.89" rpy="0 0 -0.45"/><geometry><box size="0.05 0.06 0.22"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="0 0 0.30"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="yellow"/></visual>
-    <visual><origin xyz="0 0 0.60"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="0 0 0.90"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="yellow"/></visual>
-    <visual><origin xyz="0 0 1.20"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="black"/></visual>
-    <visual><origin xyz="0 0 1.50"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="yellow"/></visual>
-    <visual><origin xyz="0 0 1.76"/><geometry><box size="0.48 0.09 0.04"/></geometry><material name="black"/></visual>
-    <collision><origin xyz="0 0 0.95"/><geometry><box size="0.52 0.10 1.95"/></geometry></collision>
+    <inertial><origin xyz="0 0 1.038684"/><mass value="8"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+    <visual><origin xyz="-0.23 0 1.061766"/><geometry><box size="0.045 0.06 2.123533"/></geometry><material name="aluminum"/></visual>
+    <visual><origin xyz="0.23 0 1.061766"/><geometry><box size="0.045 0.06 2.123533"/></geometry><material name="aluminum"/></visual>
+    <visual><origin xyz="-0.23 0 0.115409"/><geometry><box size="0.075 0.09 0.276982"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0.23 0 0.115409"/><geometry><box size="0.075 0.09 0.276982"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="-0.23 0 2.181238" rpy="0 0 0.45"/><geometry><box size="0.05 0.06 0.253901"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0.23 0 2.181238" rpy="0 0 -0.45"/><geometry><box size="0.05 0.06 0.253901"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 0.346228"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 0.692456"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 1.038684"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 1.384913"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="black"/></visual>
+    <visual><origin xyz="0 0 1.731141"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="0 0 2.031206"/><geometry><box size="0.48 0.09 0.046163"/></geometry><material name="black"/></visual>
+    <collision><origin xyz="0 0 1.096390"/><geometry><box size="0.52 0.10 2.250484"/></geometry></collision>
   </link>
 </robot>

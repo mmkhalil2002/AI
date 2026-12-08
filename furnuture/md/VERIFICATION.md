@@ -22,9 +22,11 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | GLB/PBR support | Not supported by the existing viewer; OBJ/MTL diffuse textures are used and this limitation is disclosed |
 | Camera fit | Viewer fits the active model bounds using its current camera aspect ratio |
 | Visible desktop viewer | Relaunched with dimensions at the left of the viewport and view controls at the right |
-| Material overlay | Added a top-bar toggle that swaps the live model viewport for a bilingual material guide and returns to the same model view; includes Amazon category searches for frame, drawer, ladder, deck and hardware materials |
+| Material overlay | Added a top-bar toggle that swaps the live model viewport for a bilingual material guide and returns to the same model view; includes Amazon searches for frame, drawer, ladder, deck and hardware materials |
 | Material overlay smoke check | Passed Python compilation and offscreen Qt checks for toggle in/out, Arabic/English relabeling and retaining the selected overlay |
 | Material photo tiles | Six cropped photos from `assets/material-samples.png` are used as illustrative material-category examples; the updated recommendations specify aluminum-alloy frame, ladder and deck components with stainless-steel hardware. |
+| Material search selections | Main frame card now shows the square-tube material sample, targets 8 ft (96 in) stock to cut each 210 cm side rail, separates the frame-tube and connector searches, and explicitly marks the screenshot's 48 in and 24 in results as too short. Amazon inventory, alloy certificates, section size, wall thickness and bed-load ratings remain unverified. |
+| Build connector consistency | Updated the connection-detail image to show one consistent blue perforated L-gusset shape in each joint example. |
 | Build guide | Added separate bilingual Build window with eight frame assembly steps, structural-design limits and a link to CPSC bunk-bed guidance |
 | Build guide smoke check | Passed Python compilation and offscreen Qt checks for separate window visibility, all eight steps, and English/Arabic relabeling while open |
 | Detailed aluminum build-guide update | Superseded by the visual build guide below; the guide does not infer cut lengths, tube sections, wall thicknesses, joining details, or load ratings. |
@@ -32,13 +34,14 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | Guardrail-stage correction | Replaced the visual storyboard so the fourth stage places the three horizontal guardrails on the upper deck perimeter only, with a front-right ladder-access opening. |
 | Build-step detail view | Added per-step zoom dialogs with an enlarged 3D reference, selected tube-profile and fastener visuals, plus the step's tool list. |
 | Frame-connection detail | Updated the no-drill connection board to factory-perforated aluminum L-angle with external corner/gusset/ladder brackets, bolts, washers and nylon-lock nuts through existing holes. |
-| Ladder placement | Aligned the ladder with the existing right-end guardrail access opening, retained equal rung spacing and added a level bottom cross-foot. Runtime visual validation remains pending. |
+| Ladder placement | After the shared-image review, moved the existing ladder from the long side to the right short end, centered it across the end, and aligned both top hooks with the first end guardrail bar. Its saved end coordinate x=1.45 m is retained; y is centered at 0 m. Longitudinal scale is 1.1541×. TinyRenderer visual inspection confirmed the placement. |
 | Ladder correction | Updated the straight ladder to match the shared close-up: two compact curved top hooks, one on each side rail; no tall handhold geometry. |
 | Ladder mount | The paired hooks visibly hang over the upper rail. Hook dimensions, the upper rail and any lift-off retainer still require qualified structural and child-safety approval. |
 | Header simplification | Removed the Library, Move and Info header controls; Material, Build, Language and Print remain as icon-only controls. |
 | Viewport resolution | Added configurable 1×/1.5×/2×/3× TinyRenderer supersampling and set the default to `ultra` (3×), with a 2560 × 2048 internal-render cap. Runtime visual/performance validation remains pending. |
 | Category library | Moved the bunk-bed package into `models/bed/`, added `models/dining/` and `models/living/`, and added a top-bar category filter populated from scanned folder names. |
 | Header controls | Replaced the Library, Move and Info text controls with accessible icon-only buttons and retained localized tooltips. |
+| Material/Build visibility | Material and Build labels are shown beside their icons so both header actions are visible without relying on tooltips. |
 | Windows initialization script | Added `config/init_windows.bat` for Windows Python/package setup without a project-local virtual environment. |
 
 ## Latest changes
@@ -47,7 +50,8 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 |---|---|
 | Ladder removal | Removed the ladder URDF link, fixed joint, visual geometry, collision geometry, and four ladder-specific mesh/material assets. |
 | Lower side guardrail | Replaced the two lower short-side guard segments with one continuous 1.50 m guardrail, including matching collision geometry. |
-| Separate ladder object | Replaced the ladder image overlay with a separate URDF body assembled from basic rails, rungs, feet and hooks. It renders beside the bed, supports pointer/touch dragging, and uses the existing X/Y/Z toolbar controls with the yellow drag-to-select axis cursor. |
+| Separate ladder object | The existing ladder remains a separate URDF scene object, now attached at the right short end rather than along the drawer/trundle long side. It remains pointer/touch draggable and uses the existing X/Y/Z toolbar controls. |
+| Ladder/guard contact check | Passed PyBullet load and transform check: both hook centers resolve to (0.98, -0.23, 2.13) m and (0.98, 0.23, 2.13) m on the first short-end guardrail bar; base is (1.45, 0, 0) m. |
 | Viewport resolution | `ultra` rendering now uses 4× supersampling, with a 3840 × 3072 internal-render cap (previously 3× and 2560 × 2048). Runtime visual/performance validation remains pending. |
 
 ## Unresolved checks
