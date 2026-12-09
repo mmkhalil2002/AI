@@ -1,0 +1,215 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="double_curved_bunk_90cm">
+  <link name="frame">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/frame_steel.obj" />
+      </geometry>
+      <material name="frame_steel">
+        <color rgba="0.56 0.58 0.61 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/frame_wood.obj" />
+      </geometry>
+      <material name="frame_wood">
+        <color rgba="0.72 0.43 0.23 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/frame_rubber.obj" />
+      </geometry>
+      <material name="frame_rubber">
+        <color rgba="0.12 0.12 0.13 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/fixed_drawer_rails.obj" />
+      </geometry>
+      <material name="fixed_drawer_rails">
+        <color rgba="0.65 0.67 0.70 1" />
+      </material>
+    </visual>
+  </link>
+  <link name="lower">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/lower_fabric.obj" />
+      </geometry>
+      <material name="lower_fabric">
+        <color rgba="0.27 0.37 0.54 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/lower_white.obj" />
+      </geometry>
+      <material name="lower_white">
+        <color rgba="0.83 0.85 0.89 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="lower_joint" type="fixed">
+    <parent link="frame" />
+    <child link="lower" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="upper">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/upper_fabric.obj" />
+      </geometry>
+      <material name="upper_fabric">
+        <color rgba="0.27 0.37 0.54 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/upper_white.obj" />
+      </geometry>
+      <material name="upper_white">
+        <color rgba="0.83 0.85 0.89 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="upper_joint" type="fixed">
+    <parent link="frame" />
+    <child link="upper" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="drawer_1">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_1_wood.obj" />
+      </geometry>
+      <material name="drawer_1_wood">
+        <color rgba="0.72 0.43 0.23 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_1_steel.obj" />
+      </geometry>
+      <material name="drawer_1_steel">
+        <color rgba="0.56 0.58 0.61 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_1_slides.obj" />
+      </geometry>
+      <material name="drawer_1_slides">
+        <color rgba="0.65 0.67 0.70 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="drawer_1_joint" type="prismatic">
+    <parent link="frame" />
+    <child link="drawer_1" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="1.25" effort="200" velocity=".2" />
+  </joint>
+  <link name="drawer_2">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_2_wood.obj" />
+      </geometry>
+      <material name="drawer_2_wood">
+        <color rgba="0.72 0.43 0.23 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_2_steel.obj" />
+      </geometry>
+      <material name="drawer_2_steel">
+        <color rgba="0.56 0.58 0.61 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_2_slides.obj" />
+      </geometry>
+      <material name="drawer_2_slides">
+        <color rgba="0.65 0.67 0.70 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="drawer_2_joint" type="prismatic">
+    <parent link="frame" />
+    <child link="drawer_2" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="1.25" effort="200" velocity=".2" />
+  </joint>
+  <link name="drawer_3">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_3_wood.obj" />
+      </geometry>
+      <material name="drawer_3_wood">
+        <color rgba="0.72 0.43 0.23 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_3_steel.obj" />
+      </geometry>
+      <material name="drawer_3_steel">
+        <color rgba="0.56 0.58 0.61 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/drawer_3_slides.obj" />
+      </geometry>
+      <material name="drawer_3_slides">
+        <color rgba="0.65 0.67 0.70 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="drawer_3_joint" type="prismatic">
+    <parent link="frame" />
+    <child link="drawer_3" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="1.25" effort="200" velocity=".2" />
+  </joint>
+  <link name="trundle">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/trundle_steel.obj" />
+      </geometry>
+      <material name="trundle_steel">
+        <color rgba="0.56 0.58 0.61 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/trundle_white.obj" />
+      </geometry>
+      <material name="trundle_white">
+        <color rgba="0.83 0.85 0.89 1" />
+      </material>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="meshes/trundle_rubber.obj" />
+      </geometry>
+      <material name="trundle_rubber">
+        <color rgba="0.12 0.12 0.13 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="trundle_joint" type="prismatic">
+    <parent link="frame" />
+    <child link="trundle" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="1.60" effort="200" velocity=".2" />
+  </joint>
+</robot>

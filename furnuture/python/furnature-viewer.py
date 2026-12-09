@@ -354,7 +354,7 @@ class Viewer(QMainWindow):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
         app=QApplication.instance()
         if app: app.setDoubleClickInterval(min(app.doubleClickInterval(),300))
-        self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
+        self.language=self._language(); self.render_scale=self._render_scale(); self.animation_seconds=self._animation_seconds(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
         self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
@@ -380,6 +380,16 @@ class Viewer(QMainWindow):
                 if line.startswith('RENDER_QUALITY='): quality=line.split('=',1)[1].strip().lower()
         except Exception: pass
         return {'low':1.0,'medium':1.5,'high':2.0,'ultra':4.0}.get(quality,2.0)
+    def _animation_seconds(self):
+        """Read a bounded movement duration so slow frames cannot add extra delay."""
+        duration_ms=180
+        try:
+            for line in (self.root/'config'/'.common-env').read_text(encoding='utf-8').splitlines():
+                if line.startswith('ANIMATION_MS='):
+                    duration_ms=int(line.split('=',1)[1].strip())
+                    break
+        except (OSError, ValueError): pass
+        return max(0.08,min(2.0,duration_ms/1000))
     def _build(self):
         self.setWindowTitle('Furniture 3D Viewer'); self.resize(1500,900); self.setMinimumSize(900,600)
         self.menuBar().hide()
@@ -768,12 +778,8 @@ class Viewer(QMainWindow):
         self._populate_library(); self._populate_model_menu()
         if self.visible_rows and self.active not in self.visible_rows: self.select_model(0)
     def _localized_name(self,row):
-        try:
-            c=sqlite3.connect('file:'+row.db.resolve().as_posix()+'?mode=ro',uri=True)
-            result=c.execute('SELECT name FROM model_text WHERE model_id=? AND lang=?',(row.ident,self.language)).fetchone(); c.close()
-            if result and result[0]: return result[0]
-        except Exception: pass
-        return row.name
+        """Use the package directory name consistently in cards, headers and output."""
+        return row.db.parent.name
     def _populate_library(self):
         selected_category=self.category_combo.currentData() if hasattr(self,'category_combo') else 'all'
         self.visible_rows=[row for row in self.rows if selected_category in (None,'all') or self._category_for_row(row)==selected_category]
@@ -1041,7 +1047,9 @@ class Viewer(QMainWindow):
         else:
             self.target=[(mins[0]+maxs[0])/2,(mins[1]+maxs[1])/2,(mins[2]+maxs[2])/2]
         aspect=max(0.5,self.view.width()/max(1,self.view.height()))
-        probe_w=360; probe_h=max(160,round(probe_w/aspect)); probe_aspect=probe_w/probe_h
+        # This runs whenever a model is selected.  A compact probe is sufficient
+        # for framing and makes switching models much more responsive.
+        probe_w=240; probe_h=max(120,round(probe_w/aspect)); probe_aspect=probe_w/probe_h
         projection=pb.computeProjectionMatrixFOV(45,probe_aspect,0.05,30)
         model_ids=np.array([self.body,*self.scene_bodies.keys()],dtype=np.int32)
         def project_bounds(distance):
@@ -1053,27 +1061,32 @@ class Viewer(QMainWindow):
             return xs,ys
         # Center from rendered visual bounds, since some models have no collision meshes.
         center_distance=max(6.0,min(12.0,self.camera_dist))
-        for _ in range(5):
+        for _ in range(3):
             xs,ys=project_bounds(center_distance)
             if not len(xs): break
             pixel_offset=(probe_h-1)/2-(ys.min()+ys.max())/2
             if abs(pixel_offset)<2: break
             visible_height=2*center_distance*math.tan(math.radians(45)/2)
             self.target[2]+=pixel_offset*visible_height/probe_h/max(0.5,math.cos(math.radians(self.camera_pitch)))
-        self.camera_dist=12.0
-        for distance in np.arange(2.0,12.01,0.1):
-            xs,ys=project_bounds(float(distance))
-            if not len(xs): continue
-            mx=max(4,round(probe_w*0.02)); my=max(4,round(probe_h*0.02))
-            if xs.min()>=mx and xs.max()<probe_w-mx and ys.min()>=my and ys.max()<probe_h-my:
-                self.camera_dist=float(distance); break
+        # The first fitting distance is monotonic, so binary-search it instead
+        # of rendering every 0.1 m step (previously about 100 renders per load).
+        lo,hi=2.0,12.0
+        self.camera_dist=hi
+        mx=max(4,round(probe_w*0.02)); my=max(4,round(probe_h*0.02))
+        for _ in range(8):
+            distance=(lo+hi)/2
+            xs,ys=project_bounds(distance)
+            fits=bool(len(xs)) and xs.min()>=mx and xs.max()<probe_w-mx and ys.min()>=my and ys.max()<probe_h-my
+            if fits: hi=distance
+            else: lo=distance
+        self.camera_dist=hi
     def render(self):
         if self.body is None:return
         w=max(480,self.view.width()); h=max(360,self.view.height())
         # Keep still images sharp; use a responsive preview while automatic rotation is running.
         preview=bool(self.auto_rotation_axis or self.animations)
-        max_w,max_h=(1920,1536) if preview else (3840,3072)
-        requested_scale=min(self.render_scale,1.5) if preview else self.render_scale
+        max_w,max_h=(1280,960) if preview else (3840,3072)
+        requested_scale=min(self.render_scale,1.0) if preview else self.render_scale
         scale=min(requested_scale,max_w/w,max_h/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
         proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
         img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
@@ -1135,8 +1148,8 @@ class Viewer(QMainWindow):
             i,name,lo,hi=joint
             now=pb.getJointState(self.body,i,physicsClientId=self.client)[0]
             target=hi if abs(now-lo)<abs(now-hi) else lo
-            self.animations[i]=(now,target,0)
-            self.timer.start(10); self.statusBar().showMessage(self._joint_text(name)[0]); return
+            self.animations[i]=(now,target,time.monotonic())
+            self.timer.start(16); self.statusBar().showMessage(self._joint_text(name)[0]); return
     def begin_component_interaction(self,x,y):
         body_id=self._body_at_view_position(x,y)
         if body_id in self.scene_bodies:
@@ -1273,16 +1286,18 @@ class Viewer(QMainWindow):
     def _animate(self):
         if not self.animations:self.timer.stop(); return
         done=[]
-        for idx,(start,target,tick) in list(self.animations.items()):
-            tick+=1; value=start+(target-start)*min(1,tick/20)
+        now=time.monotonic()
+        for idx,(start,target,started_at) in list(self.animations.items()):
+            progress=min(1,(now-started_at)/self.animation_seconds)
+            value=start+(target-start)*progress
             pb.resetJointState(self.body,idx,value,physicsClientId=self.client)
-            self.animations[idx]=(start,target,tick)
+            self.animations[idx]=(start,target,started_at)
             for joint,slider in self.controls:
                 if joint==idx:
                     meta=next((j for j in self.joints if j[0]==idx),None)
                     if meta and meta[3]>meta[2]:
                         slider.blockSignals(True); slider.setValue(round((value-meta[2])/(meta[3]-meta[2])*1000)); slider.blockSignals(False)
-            if tick>=20: done.append(idx)
+            if progress>=1: done.append(idx)
         for idx in done:self.animations.pop(idx,None)
         self.render()
     def drag_scene_object(self,dx,dy):

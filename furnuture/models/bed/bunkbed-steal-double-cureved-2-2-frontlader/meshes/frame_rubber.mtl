@@ -1,0 +1,4 @@
+newmtl rubber
+Kd 0.12 0.12 0.13
+Ks .5 .5 .5
+Ns 65

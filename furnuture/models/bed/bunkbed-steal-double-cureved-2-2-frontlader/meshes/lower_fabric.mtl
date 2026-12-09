@@ -1,0 +1,4 @@
+newmtl fabric
+Kd 0.27 0.37 0.54
+Ks .5 .5 .5
+Ns 65

@@ -70,11 +70,11 @@ Retain XYZ rotation, zoom, front/back/left/right/top/bottom and perspective view
 ## Package files
 
 - `md/BUNK_BED_MIXED_3D_MODEL.md`
-- `models/bed/bunk-bed-mixed/bunk_bed_mixed.db`
-- `models/bed/bunk-bed-mixed/bunk_bed_mixed.urdf`
-- `models/bed/bunk-bed-mixed/bunk_bed_mixed.glb` (if supported)
-- `models/bed/bunk-bed-mixed/thumbnail.png`
-- `models/bed/bunk-bed-mixed/meshes/`, `textures/`, `reference/design.webp`
+- `models/bed/bunk-bed-mixed-steel/bunk_bed_mixed.db`
+- `models/bed/bunk-bed-mixed-steel/bunk_bed_mixed.urdf`
+- `models/bed/bunk-bed-mixed-steel/bunk_bed_mixed.glb` (if supported)
+- `models/bed/bunk-bed-mixed-steel/thumbnail.png`
+- `models/bed/bunk-bed-mixed-steel/meshes/`, `textures/`, `reference/design.webp`
 
 Keep `config/.common-env`, existing BAT scripts and single `python/model_3d_viewer.py`. No new standalone Python viewer or JSON configuration files.
 

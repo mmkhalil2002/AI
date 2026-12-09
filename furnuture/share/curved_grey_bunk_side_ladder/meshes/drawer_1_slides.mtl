@@ -1,0 +1,6 @@
+newmtl slide
+Ka .2 .2 .2
+Kd .68 .70 .73
+Ks .9 .9 .9
+Ns 100
+illum 2
