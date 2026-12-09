@@ -112,23 +112,51 @@ class ModelRow:
 
 class ModelView(QLabel):
     """Image viewport that accepts mouse and touch taps for component picking."""
-    def __init__(self, picked, dragged, parent=None):
-        super().__init__(parent); self.picked=picked; self.dragged=dragged; self.segmentation=None; self.drag_position=None; self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+    def __init__(self, picked, dragged, double_picked=None, pressed=None, parent=None):
+        super().__init__(parent); self.picked=picked; self.dragged=dragged; self.double_picked=double_picked or picked; self.pressed=pressed; self.segmentation=None; self.drag_position=None; self._pending_pick=None; self._dragged=False; self._double_click=False; self._touch_double=False; self._touch_moved=False
+        self._click_timer=QTimer(self); self._click_timer.setSingleShot(True); self._click_timer.setInterval(QApplication.doubleClickInterval()); self._click_timer.timeout.connect(self._deliver_pending_pick)
+        self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setToolTip('Single-click a movable part to open or close it; double-click a wood or bedding surface to change its finish or color.')
+    def _deliver_pending_pick(self):
+        if self._pending_pick is not None:
+            point=self._pending_pick; self._pending_pick=None; self.picked(point[0],point[1])
     def mousePressEvent(self,event):
-        self.drag_position=event.position(); self.picked(event.position().x(),event.position().y()); event.accept()
+        self.drag_position=event.position(); self._dragged=False
+        if self.pressed: self.pressed(event.position().x(),event.position().y())
+        event.accept()
+    def mouseDoubleClickEvent(self,event):
+        self._click_timer.stop(); self._pending_pick=None; self._double_click=True
+        point=event.position(); self.double_picked(point.x(),point.y()); event.accept()
     def mouseMoveEvent(self,event):
         if self.drag_position is not None:
-            delta=event.position()-self.drag_position; self.dragged(delta.x(),delta.y()); self.drag_position=event.position()
+            delta=event.position()-self.drag_position
+            if abs(delta.x())+abs(delta.y())>QApplication.startDragDistance(): self._dragged=True; self._click_timer.stop(); self._pending_pick=None
+            self.dragged(delta.x(),delta.y()); self.drag_position=event.position()
         event.accept()
-    def mouseReleaseEvent(self,event): self.drag_position=None; event.accept()
+    def mouseReleaseEvent(self,event):
+        point=event.position(); self.drag_position=None
+        if self._double_click: self._double_click=False
+        elif not self._dragged:
+            self._pending_pick=(point.x(),point.y()); self._click_timer.start()
+        self._dragged=False; event.accept()
     def event(self,event):
         if event.type() in (QEvent.Type.TouchBegin,QEvent.Type.TouchUpdate,QEvent.Type.TouchEnd) and event.points():
             p=event.points()[0].position()
-            if event.type()==QEvent.Type.TouchBegin: self.drag_position=p; self.picked(p.x(),p.y())
+            if event.type()==QEvent.Type.TouchBegin:
+                self._touch_double=self._click_timer.isActive();
+                if self._touch_double: self._click_timer.stop(); self._pending_pick=None
+                if self.pressed: self.pressed(p.x(),p.y())
+                self.drag_position=p; self._touch_moved=False
             elif event.type()==QEvent.Type.TouchUpdate and self.drag_position is not None:
-                delta=p-self.drag_position; self.dragged(delta.x(),delta.y()); self.drag_position=p
-            else: self.drag_position=None
+                delta=p-self.drag_position
+                if abs(delta.x())+abs(delta.y())>QApplication.startDragDistance(): self._touch_moved=True; self._click_timer.stop(); self._pending_pick=None
+                self.dragged(delta.x(),delta.y()); self.drag_position=p
+            else:
+                self.drag_position=None
+                if self._touch_double and not self._touch_moved: self.double_picked(p.x(),p.y())
+                elif not self._touch_moved: self._pending_pick=(p.x(),p.y()); self._click_timer.start()
+                self._touch_double=False; self._touch_moved=False
             event.accept(); return True
         return super().event(event)
 
@@ -324,13 +352,19 @@ QMenu::item:selected { color: white; background: #075eef; }
 class Viewer(QMainWindow):
     def __init__(self, roots):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
+        app=QApplication.instance()
+        if app: app.setDoubleClickInterval(min(app.doubleClickInterval(),300))
         self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
         self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
-        self.timer=QTimer(self); self.timer.timeout.connect(self._animate); self.animations={}
+        self.timer=QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
         self._build(); self.scan()
     def t(self,k): return TR[self.language].get(k,k)
+    def _interaction_tooltip(self):
+        if self.language=='ar':
+            return '\u0627\u0646\u0642\u0631 \u0645\u0631\u0629 \u0644\u0641\u062a\u062d \u0627\u0644\u0623\u062c\u0632\u0627\u0621 \u0627\u0644\u0645\u062a\u062d\u0631\u0643\u0629 \u0623\u0648 \u0625\u063a\u0644\u0627\u0642\u0647\u0627\u060c \u0648\u0627\u0646\u0642\u0631 \u0645\u0631\u062a\u064a\u0646 \u0639\u0644\u0649 \u0627\u0644\u062e\u0634\u0628 \u0623\u0648 \u0627\u0644\u0642\u0645\u0627\u0634 \u0644\u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u0644\u0648\u0646.'
+        return 'Single-click a movable part to open or close it; double-click a wood or bedding surface to change its finish or color.'
     def _language(self):
         p=self.root/'config'/'.common-env'; vals={}
         if p.exists():
@@ -365,7 +399,7 @@ class Viewer(QMainWindow):
 
         stage=QFrame(); stage.setObjectName('stage'); cl=QVBoxLayout(stage); cl.setContentsMargins(10,10,10,10); cl.setSpacing(8)
         view_row=QHBoxLayout(); view_row.setSpacing(12); cl.addLayout(view_row,1)
-        self.view=ModelView(self.pick_component,self.drag_scene_object); self.view.setMinimumSize(500,400); self.view.setStyleSheet('background:#000;border:0')
+        self.view=ModelView(self.pick_component,self.drag_scene_object,lambda x,y:self.pick_component(x,y,double_click=True),self.begin_component_interaction); self.view.setMinimumSize(500,400); self.view.setToolTip(self._interaction_tooltip()); self.view.setStyleSheet('background:#000;border:0')
         self.axis_handle=AxisGizmoHandle(self._drop_axis_handle,self.view); self.axis_handle.hide()
         view_container=QWidget(); view_container_layout=QVBoxLayout(view_container); view_container_layout.setContentsMargins(0,0,0,0); view_container_layout.setSpacing(7)
         self.viewer_stack=QStackedWidget(); self.viewer_stack.addWidget(self.view); self.materials_page=self._make_materials_page(); self.viewer_stack.addWidget(self.materials_page); view_container_layout.addWidget(self.viewer_stack,1)
@@ -680,6 +714,7 @@ class Viewer(QMainWindow):
         self.build_btn.setText(''); self.build_btn.setIcon(self._toolbar_icon('build'))
         self._relabel()
     def _relabel(self):
+        if hasattr(self,'view'): self.view.setToolTip(self._interaction_tooltip())
         self.library_dialog.setWindowTitle(self.t('library')); self.add_btn.setText(self.t('add')); self.scan_btn.setText(self.t('scan')); self.dim_group.setTitle(self.t('dimensions')); self.move_group.setTitle(self.t('movement')); self.controls_dialog.setWindowTitle(self.t('movement')); self.dim_dialog.setWindowTitle(self.t('dimensions')); self.view_dim_title.setText(self.t('dimensions')); self.status_label.setText(self.t('warning'))
         self.material_btn.setToolTip(MATERIAL_TEXT[self.language]['title'])
         self.build_btn.setToolTip(BUILD_TEXT[self.language]['title'])
@@ -1000,26 +1035,45 @@ class Viewer(QMainWindow):
         if not bounds: return
         mins=[min(box[0][axis] for box in bounds) for axis in range(3)]
         maxs=[max(box[1][axis] for box in bounds) for axis in range(3)]
-        self.target=[(mins[0]+maxs[0])/2,(mins[1]+maxs[1])/2,mins[2]+(maxs[2]-mins[2])*0.42]
+        if max(maxs[axis]-mins[axis] for axis in range(3))<0.05:
+            # Some valid visual-only URDFs have no collision bounds; start at their origin.
+            self.target=[0.0,0.0,0.0]
+        else:
+            self.target=[(mins[0]+maxs[0])/2,(mins[1]+maxs[1])/2,(mins[2]+maxs[2])/2]
         aspect=max(0.5,self.view.width()/max(1,self.view.height()))
-        probe_w=320; probe_h=max(240,round(probe_w/aspect)); probe_aspect=probe_w/probe_h
+        probe_w=360; probe_h=max(160,round(probe_w/aspect)); probe_aspect=probe_w/probe_h
         projection=pb.computeProjectionMatrixFOV(45,probe_aspect,0.05,30)
-        self.camera_dist=12.0
-        for distance in np.arange(2.0,12.01,0.1):
+        model_ids=np.array([self.body,*self.scene_bodies.keys()],dtype=np.int32)
+        def project_bounds(distance):
             view=pb.computeViewMatrixFromYawPitchRoll(self.target,float(distance),self.camera_yaw,self.camera_pitch,self.camera_roll,2)
             image=pb.getCameraImage(probe_w,probe_h,view,projection,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
             seg=np.asarray(image[4],dtype=np.int32).reshape((probe_h,probe_w))
-            ys,xs=np.where(seg>=0)
+            ids=seg & ((1<<24)-1)
+            ys,xs=np.where((seg>=0)&np.isin(ids,model_ids))
+            return xs,ys
+        # Center from rendered visual bounds, since some models have no collision meshes.
+        center_distance=max(6.0,min(12.0,self.camera_dist))
+        for _ in range(5):
+            xs,ys=project_bounds(center_distance)
+            if not len(xs): break
+            pixel_offset=(probe_h-1)/2-(ys.min()+ys.max())/2
+            if abs(pixel_offset)<2: break
+            visible_height=2*center_distance*math.tan(math.radians(45)/2)
+            self.target[2]+=pixel_offset*visible_height/probe_h/max(0.5,math.cos(math.radians(self.camera_pitch)))
+        self.camera_dist=12.0
+        for distance in np.arange(2.0,12.01,0.1):
+            xs,ys=project_bounds(float(distance))
             if not len(xs): continue
-            mx=max(6,round(probe_w*0.035)); my=max(6,round(probe_h*0.035))
+            mx=max(4,round(probe_w*0.02)); my=max(4,round(probe_h*0.02))
             if xs.min()>=mx and xs.max()<probe_w-mx and ys.min()>=my and ys.max()<probe_h-my:
                 self.camera_dist=float(distance); break
     def render(self):
         if self.body is None:return
         w=max(480,self.view.width()); h=max(360,self.view.height())
         # Keep still images sharp; use a responsive preview while automatic rotation is running.
-        max_w,max_h=(1920,1536) if self.auto_rotation_axis else (3840,3072)
-        requested_scale=min(self.render_scale,1.5) if self.auto_rotation_axis else self.render_scale
+        preview=bool(self.auto_rotation_axis or self.animations)
+        max_w,max_h=(1920,1536) if preview else (3840,3072)
+        requested_scale=min(self.render_scale,1.5) if preview else self.render_scale
         scale=min(requested_scale,max_w/w,max_h/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
         proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
         img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
@@ -1037,7 +1091,7 @@ class Viewer(QMainWindow):
         px=int((x-ox)*seg.shape[1]/pix.width()); py=int((y-oy)*seg.shape[0]/pix.height())
         if not (0<=px<seg.shape[1] and 0<=py<seg.shape[0]): return None
         value=int(seg[py,px]); return None if value<0 else value & ((1<<24)-1)
-    def pick_component(self,x,y):
+    def pick_component(self,x,y,double_click=False):
         body_id=self._body_at_view_position(x,y)
         if body_id in self.scene_bodies:
             self.selected_scene_body=body_id; self.rotation_target='scene'; self.statusBar().showMessage(f'{self.scene_bodies[body_id]} selected: drag to move or use the existing toolbar.'); return
@@ -1056,23 +1110,40 @@ class Viewer(QMainWindow):
         if body_id!=self.body:return
         self.rotation_target='bed'
         link_name=next((name for name,index in self.link_indices.items() if index==link),'')
-        if self.wood_shapes_by_link.get(link):
+        is_wood=bool(self.wood_shapes_by_link.get(link))
+        is_bedding=any(token in link_name.lower() for token in ('mattress','pillow'))
+        if double_click:
+            if is_wood:
+                self.selected_wood_link=link; self.selected_color_link=None; self.choose_color(); return
+            if is_bedding:
+                self.selected_wood_link=None; self.selected_color_link=link; self.choose_color(); return
+            return
+        if is_wood:
             self.selected_wood_link=link
             self.selected_color_link=None
-            self.statusBar().showMessage(f'{link_name or "Wood component"} selected: choose a wood finish.')
-            self.choose_color(); return
-        if any(token in link_name.lower() for token in ('mattress','pillow')):
+            if not self.pick_joint_by_link.get(link):
+                message=(f'\u062a\u0645 \u062a\u062d\u062f\u064a\u062f {link_name or "\u0627\u0644\u062c\u0632\u0621 \u0627\u0644\u062e\u0634\u0628\u064a"} \u061b \u0627\u0646\u0642\u0631 \u0645\u0631\u062a\u064a\u0646 \u0644\u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u062a\u0634\u0637\u064a\u0628.' if self.language=='ar' else f'{link_name or "Wood component"} selected; double-click to change its finish.')
+                self.statusBar().showMessage(message); return
+        if is_bedding:
             self.selected_wood_link=None
             self.selected_color_link=link
-            self.statusBar().showMessage(f'{link_name} selected: choose a color.')
-            self.choose_color(); return
+            if not self.pick_joint_by_link.get(link):
+                message=(f'\u062a\u0645 \u062a\u062d\u062f\u064a\u062f {link_name} \u061b \u0627\u0646\u0642\u0631 \u0645\u0631\u062a\u064a\u0646 \u0644\u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u0644\u0648\u0646.' if self.language=='ar' else f'{link_name} selected; double-click to change its color.')
+                self.statusBar().showMessage(message); return
         joint=self.pick_joint_by_link.get(link)
         if joint:
             i,name,lo,hi=joint
             now=pb.getJointState(self.body,i,physicsClientId=self.client)[0]
             target=hi if abs(now-lo)<abs(now-hi) else lo
             self.animations[i]=(now,target,0)
-            self.timer.start(14); self.statusBar().showMessage(self._joint_text(name)[0]); return
+            self.timer.start(10); self.statusBar().showMessage(self._joint_text(name)[0]); return
+    def begin_component_interaction(self,x,y):
+        body_id=self._body_at_view_position(x,y)
+        if body_id in self.scene_bodies:
+            self.selected_scene_body=body_id; self.rotation_target='scene'
+        elif self.selected_scene_body is not None:
+            self.selected_scene_body=None; self.axis_handle.hide()
+            for button in self.axis_rotation_buttons.values(): button.setChecked(False)
     def choose_color(self):
         if self.body is not None and self.selected_wood_link is not None:
             self._choose_wood_finish(); return
@@ -1203,7 +1274,7 @@ class Viewer(QMainWindow):
         if not self.animations:self.timer.stop(); return
         done=[]
         for idx,(start,target,tick) in list(self.animations.items()):
-            tick+=1; value=start+(target-start)*min(1,tick/25)
+            tick+=1; value=start+(target-start)*min(1,tick/20)
             pb.resetJointState(self.body,idx,value,physicsClientId=self.client)
             self.animations[idx]=(start,target,tick)
             for joint,slider in self.controls:
@@ -1211,7 +1282,7 @@ class Viewer(QMainWindow):
                     meta=next((j for j in self.joints if j[0]==idx),None)
                     if meta and meta[3]>meta[2]:
                         slider.blockSignals(True); slider.setValue(round((value-meta[2])/(meta[3]-meta[2])*1000)); slider.blockSignals(False)
-            if tick>=25: done.append(idx)
+            if tick>=20: done.append(idx)
         for idx in done:self.animations.pop(idx,None)
         self.render()
     def drag_scene_object(self,dx,dy):

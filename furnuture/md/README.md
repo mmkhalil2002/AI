@@ -23,7 +23,7 @@ The steel model includes prominent regular silver factory-hole/fastener details 
 
 For the shown 270 cm room ceiling, both bunk variants split the usable vertical clearance evenly: 76.5 cm from the lower mattress to the upper deck and 76.5 cm from the upper mattress to the ceiling. The upper mattress top is 193.5 cm and the upper guardrail top is 214 cm. This is a visualization layout, not confirmation of local building-code or bunk-bed safety compliance.
 
-To change a wood finish, click or touch a wooden frame member, slat or drawer surface in the viewport. Choose natural oak grain, honey oak, walnut, light ash or a custom solid color. The finish is applied to the clicked wood component while metal fittings keep their original appearance. The vertical palette button reopens the finish chooser for the last selected wood component; clicking a pillow or mattress still opens its color picker. Drawer movement remains available through the movement controls and by clicking its non-wood handle. **Reset view** restores the model's original materials and colors.
+In the viewport, a single click or tap opens or closes a movable part. Double-click or double-tap a wood, pillow or mattress surface to change its finish or color. Wood offers natural oak grain, honey oak, walnut, light ash or a custom solid color; metal fittings keep their original appearance. The vertical palette button also reopens the chooser for the last selected component. **Reset view** restores the model's original materials and colors.
 
 ## Current implementation limits
 
