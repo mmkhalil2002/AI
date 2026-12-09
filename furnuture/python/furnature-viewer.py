@@ -1,6 +1,7 @@
 """Database driven furniture viewer. All geometry is supplied by URDF packages."""
 from __future__ import annotations
-import os, sys, sqlite3, math, configparser, time
+import os, sys, sqlite3, math, configparser, time, tempfile, xml.etree.ElementTree as ET
+from copy import deepcopy
 from urllib.parse import quote_plus
 from pathlib import Path
 from dataclasses import dataclass
@@ -324,7 +325,7 @@ class Viewer(QMainWindow):
     def __init__(self, roots):
         super().__init__(); self.root=Path(__file__).resolve().parents[1]; self.roots=[Path(x) for x in roots]
         self.language=self._language(); self.render_scale=self._render_scale(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
@@ -386,7 +387,7 @@ class Viewer(QMainWindow):
                     ('front','',lambda:self.preset('front'),'Front view'),
                     ('side','',lambda:self.preset('left'),'Side view'),
                     ('top','',lambda:self.preset('top'),'Top view'),
-                    ('color','',self.choose_color,'Change the selected pillow or mattress color'),
+                    ('color','',self.choose_color,'Change the finish of the selected wood, pillow or mattress'),
                     ('reset','',self.reset_model,'Reset view')]
         for icon,label,fn,tip in view_tools:
             button=QToolButton(); button.setObjectName('viewButton'); button.setText(label); button.setToolTip(tip)
@@ -779,14 +780,19 @@ class Viewer(QMainWindow):
         self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
-            self.body=pb.loadURDF(str(self.active.urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
+            visual_urdf,wood_meshes=self._prepare_visual_urdf()
+            try:
+                self.body=pb.loadURDF(str(visual_urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
+            finally:
+                visual_urdf.unlink(missing_ok=True)
             for i in range(pb.getNumJoints(self.body,physicsClientId=self.client)):
                 info=pb.getJointInfo(self.body,i,physicsClientId=self.client)
                 self.link_indices[info[12].decode()]=i
                 if info[2] in (pb.JOINT_PRISMATIC,pb.JOINT_REVOLUTE): self.joints.append((i,info[1].decode(),float(info[8]),float(info[9])))
+            self.wood_shapes_by_link=self._find_wood_visual_shapes(wood_meshes)
             movable_by_link={i:(i,name,lo,hi) for i,name,lo,hi in self.joints}
             for link in range(pb.getNumJoints(self.body,physicsClientId=self.client)):
                 ancestor=link
@@ -1050,7 +1056,13 @@ class Viewer(QMainWindow):
         if body_id!=self.body:return
         self.rotation_target='bed'
         link_name=next((name for name,index in self.link_indices.items() if index==link),'')
+        if self.wood_shapes_by_link.get(link):
+            self.selected_wood_link=link
+            self.selected_color_link=None
+            self.statusBar().showMessage(f'{link_name or "Wood component"} selected: choose a wood finish.')
+            self.choose_color(); return
         if any(token in link_name.lower() for token in ('mattress','pillow')):
+            self.selected_wood_link=None
             self.selected_color_link=link
             self.statusBar().showMessage(f'{link_name} selected: choose a color.')
             self.choose_color(); return
@@ -1062,6 +1074,8 @@ class Viewer(QMainWindow):
             self.animations[i]=(now,target,0)
             self.timer.start(14); self.statusBar().showMessage(self._joint_text(name)[0]); return
     def choose_color(self):
+        if self.body is not None and self.selected_wood_link is not None:
+            self._choose_wood_finish(); return
         if self.body is None or self.selected_color_link is None:
             self.statusBar().showMessage('Select a pillow or mattress first.'); return
         color=QColorDialog.getColor(QColor('#1f5ed9'),self,'Choose item color')
@@ -1070,6 +1084,121 @@ class Viewer(QMainWindow):
         pb.changeVisualShape(self.body,self.selected_color_link,rgbaColor=rgba,textureUniqueId=-1,physicsClientId=self.client)
         self.color_changed=True
         self.render(); self.statusBar().showMessage('Color updated for the selected item.')
+    def _prepare_visual_urdf(self):
+        """Separate wood from other materials on mixed links for per-component styling."""
+        wood_tokens=('wood','oak','timber','veneer','plywood','interior')
+        try:
+            root=ET.parse(self.active.urdf).getroot()
+        except (OSError,ET.ParseError):
+            raise ValueError(f'Could not read model URDF: {self.active.urdf}')
+        wood_meshes={}
+        for element in root.findall('link'):
+            link_name=element.get('name','')
+            names=set(); wood_visuals=[]; other_visuals=[]
+            for visual in element.findall('visual'):
+                mesh=visual.find('./geometry/mesh')
+                mesh_name=Path(mesh.get('filename','')).name.lower() if mesh is not None else ''
+                material=visual.find('material')
+                material_name=(material.get('name','').lower() if material is not None else '')
+                is_wood=any(token in material_name for token in wood_tokens) or any(token in mesh_name for token in wood_tokens)
+                if is_wood:
+                    wood_visuals.append(visual)
+                    if mesh_name: names.add(mesh_name)
+                else: other_visuals.append(visual)
+            if not names: continue
+            wood_meshes[link_name]=names
+            if wood_visuals and other_visuals:
+                child_name=f'{link_name}__other_visuals'; suffix=2
+                existing={item.get('name') for item in root.findall('link')}
+                while child_name in existing:
+                    child_name=f'{link_name}__other_visuals_{suffix}'; suffix+=1
+                child=ET.Element('link',{'name':child_name})
+                inertial=ET.SubElement(child,'inertial'); ET.SubElement(inertial,'mass',{'value':'0.001'})
+                ET.SubElement(inertial,'inertia',{'ixx':'0.000001','ixy':'0','ixz':'0','iyy':'0.000001','iyz':'0','izz':'0.000001'})
+                for visual in other_visuals:
+                    element.remove(visual); child.append(deepcopy(visual))
+                joint=ET.Element('joint',{'name':f'{child_name}_fixed','type':'fixed'})
+                ET.SubElement(joint,'parent',{'link':link_name}); ET.SubElement(joint,'child',{'link':child_name})
+                insert_at=next((i for i,item in enumerate(list(root)) if item.tag=='joint'),len(root))
+                root.insert(insert_at,child); root.insert(insert_at+1,joint)
+        # A generated URDF in the OS temp folder must use absolute paths for package assets.
+        for mesh in root.findall('.//mesh'):
+            filename=mesh.get('filename','')
+            if filename and not Path(filename).is_absolute(): mesh.set('filename',str((self.active.urdf.parent/filename).resolve()))
+        for texture in root.findall('.//texture'):
+            filename=texture.get('filename','')
+            if filename and not Path(filename).is_absolute(): texture.set('filename',str((self.active.urdf.parent/filename).resolve()))
+        handle=tempfile.NamedTemporaryFile(prefix='furniture-view-',suffix='.urdf',delete=False)
+        path=Path(handle.name); handle.close()
+        try: ET.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
+        except Exception:
+            path.unlink(missing_ok=True); raise
+        return path,wood_meshes
+    def _find_wood_visual_shapes(self,wood_meshes):
+        """Map each wood-only PyBullet link to its local visual shape indices."""
+        by_index={index:name for name,index in self.link_indices.items()}
+        # PyBullet's shapeIndex is the per-link order, including duplicate mesh filenames.
+        shapes=pb.getVisualShapeData(self.body,physicsClientId=self.client)
+        result={}
+        counters={}
+        for shape in shapes:
+            link=shape[1]; local_index=counters.get(link,0); counters[link]=local_index+1
+            link_name=by_index.get(link,self._base_link_name() if link==-1 else '')
+            filename=shape[4].decode('utf-8','ignore') if isinstance(shape[4],bytes) else str(shape[4] or '')
+            basename=Path(filename.replace('\\','/')).name.lower()
+            if wood_meshes.get(link_name) and (not basename or basename in wood_meshes[link_name]):
+                result.setdefault(link,[]).append(local_index)
+        return result
+    def _base_link_name(self):
+        try:
+            return ET.parse(self.active.urdf).getroot().find('link').get('name','')
+        except (OSError,ET.ParseError,AttributeError):
+            return ''
+    def _wood_texture_id(self):
+        package=str(self.active.db.parent.resolve())
+        if package in self.wood_texture_ids: return self.wood_texture_ids[package]
+        root=Path(__file__).resolve().parent.parent
+        candidates=sorted(path for path in root.rglob('*.png') if any(tag in path.stem.lower() for tag in ('oak','wood','grain')) and 'texture' in str(path.parent).lower())
+        if not candidates: return -1
+        try:
+            texture=pb.loadTexture(str(candidates[0]),physicsClientId=self.client)
+        except TypeError:
+            texture=pb.loadTexture(str(candidates[0]))
+        self.wood_texture_ids[package]=texture
+        return texture
+    def _choose_wood_finish(self):
+        if self.selected_wood_link not in self.wood_shapes_by_link: return
+        arabic=self.language=='ar'
+        title='اختر تشطيب الخشب' if arabic else 'Choose a wood finish'
+        note_text='اختر ملمس الخشب ولونه لهذا الجزء.' if arabic else 'Select a grain texture and color tint for this component.'
+        labels={'Natural oak':'خشب بلوط طبيعي','Honey oak':'بلوط عسلي','Walnut':'جوز','Light ash':'رمادي فاتح'}
+        dialog=QDialog(self); dialog.setWindowTitle(title); dialog.setModal(True)
+        if arabic: dialog.setLayoutDirection(Qt.RightToLeft)
+        layout=QVBoxLayout(dialog)
+        note=QLabel(note_text); note.setWordWrap(True); layout.addWidget(note)
+        options=(('Natural oak','#f3d39a',(1.0,1.0,1.0,1.0)),('Honey oak','#d89b50',(0.96,0.68,0.36,1.0)),('Walnut','#754528',(0.55,0.32,0.20,1.0)),('Light ash','#d7d1c3',(0.84,0.84,0.78,1.0)))
+        for label,swatch,tint in options:
+            button=QPushButton(labels[label] if arabic else label); button.setStyleSheet(f'QPushButton{{background:{swatch};color:#17202a;padding:8px;text-align:left;border:1px solid #8794a1;border-radius:4px}}')
+            button.clicked.connect(lambda checked=False,color=tint,d=dialog:self._apply_wood_finish(color,self._wood_texture_id(),d)); layout.addWidget(button)
+        custom_label='لون مخصص موحد…' if arabic else 'Custom solid color…'
+        custom=QPushButton(custom_label); custom.clicked.connect(lambda checked=False,d=dialog:self._choose_custom_wood_color(d)); layout.addWidget(custom)
+        cancel=QPushButton(self.t('cancel')); cancel.clicked.connect(dialog.reject); layout.addWidget(cancel)
+        dialog.exec()
+    def _choose_custom_wood_color(self,dialog):
+        title='اختر لوناً مخصصاً للخشب' if self.language=='ar' else 'Choose a custom wood color'
+        color=QColorDialog.getColor(QColor('#b47a45'),dialog,title)
+        if color.isValid():
+            self._apply_wood_finish((color.redF(),color.greenF(),color.blueF(),1.0),-1,dialog)
+    def _apply_wood_finish(self,rgba,texture_id,dialog=None):
+        if self.body is None or self.selected_wood_link is None: return
+        link=self.selected_wood_link
+        for shape_index in self.wood_shapes_by_link.get(link,[]):
+            pb.changeVisualShape(self.body,link,shapeIndex=shape_index,rgbaColor=rgba,textureUniqueId=texture_id,physicsClientId=self.client)
+        self.color_changed=True
+        self.render()
+        link_name=next((name for name,index in self.link_indices.items() if index==link),self._base_link_name())
+        self.statusBar().showMessage(f'Wood finish updated: {link_name}.')
+        if dialog is not None: dialog.accept()
     def _animate(self):
         if not self.animations:self.timer.stop(); return
         done=[]

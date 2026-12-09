@@ -15,7 +15,7 @@ The labeled **Build** button opens a separate, bilingual visual assembly window.
 
 The bunk-bed frame URDF has no built-in ladder geometry. The ladder from `share/` remains the same separate scene object, now placed at the right short end rather than along the long side. It is centered across that end, with both top hooks aligned to the first short-end guardrail bar; the drawers and trundle remain clear. Touch or click the bed or ladder to choose its rotation target; drag the ladder to move it. It is loaded as a movable scene body. Rotate X, Y or Z immediately rotates the last selected object and starts automatic rotation around that axis; select the same axis again to stop. The room remains stationary. The visual contact is not an engineered or certified joint.
 
-The **Bed** category contains two variants: **bunkbed-2up-2down-steel** and **bunkbed-2up-2down-wood**. The wood variant is a separate package at `models/bed/bunk-bed-wood/` with the same layout, bedding, drawers and standalone metal ladder; its frame and guardrails use a warm wood finish.
+The **Bed** category contains the **bunkbed-2up-2down-steel** and **bunkbed-2up-2down-wood** variants, plus the separate rear-aligned double-lower/single-upper model at `models/bed/rear-aligned-bunk/`. The new model was imported from `share/rear_aligned_bunk/` and has four movable joints: three drawers and the pull-out trundle. Its supplied dimensions and integration limits are documented in [REAR_ALIGNED_BUNK_MODEL.md](REAR_ALIGNED_BUNK_MODEL.md). The wood variant is a separate package at `models/bed/bunk-bed-wood/` with the same layout, bedding, drawers and standalone metal ladder; its frame and guardrails use a warm wood finish.
 
 Use the icon-only Exit button at the far right of the header to close the viewer.
 
@@ -23,7 +23,7 @@ The steel model includes prominent regular silver factory-hole/fastener details 
 
 For the shown 270 cm room ceiling, both bunk variants split the usable vertical clearance evenly: 76.5 cm from the lower mattress to the upper deck and 76.5 cm from the upper mattress to the ceiling. The upper mattress top is 193.5 cm and the upper guardrail top is 214 cm. This is a visualization layout, not confirmation of local building-code or bunk-bed safety compliance.
 
-To recolor bedding, click a pillow or mattress in the viewport. The native color picker opens immediately; choose a color and the selected component updates for the current session. The selected bedding texture is replaced with the solid selected color so the change is always visible. **Reset view** reloads the active model and restores every original texture and color. The palette button in the vertical toolbar remains available for recoloring the last selected bedding item.
+To change a wood finish, click or touch a wooden frame member, slat or drawer surface in the viewport. Choose natural oak grain, honey oak, walnut, light ash or a custom solid color. The finish is applied to the clicked wood component while metal fittings keep their original appearance. The vertical palette button reopens the finish chooser for the last selected wood component; clicking a pillow or mattress still opens its color picker. Drawer movement remains available through the movement controls and by clicking its non-wood handle. **Reset view** restores the model's original materials and colors.
 
 ## Current implementation limits
 

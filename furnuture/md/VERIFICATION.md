@@ -44,6 +44,15 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | Material/Build visibility | Material and Build labels are shown beside their icons so both header actions are visible without relying on tooltips. |
 | Windows initialization script | Added `config/init_windows.bat` for Windows Python/package setup without a project-local virtual environment. |
 
+## Rear-aligned model import
+
+| Check | Result |
+|---|---|
+| Package import | Added `models/bed/rear-aligned-bunk/` from `share/rear_aligned_bunk/`, preserving the updated URDF and mesh assets; registered one SQLite model row and copied the supplied closed-state render as its thumbnail. |
+| SQLite | Passed integrity check; includes English/Arabic model names, five supplied dimensions, translated dimension labels, and translated labels for all four movable joints. |
+| Viewer discovery and load | Passed offscreen viewer scan: model appeared among three packages; PyBullet loaded the URDF, all 17 visual shapes resolved to mesh files, and the four prismatic controls were detected. |
+| Known URDF limits | PyBullet emitted missing-inertial warnings; the supplied URDF has no collision geometry. It remains a visual model and is not validated for dynamics, collisions, construction, or structural safety. |
+
 ## Latest changes
 
 | Check | Result |
@@ -65,6 +74,8 @@ The model specified by `BUNK_BED_MIXED_3D_MODEL.md` is implemented at `models/be
 | Viewport resolution | `ultra` rendering now uses 4× supersampling, with a 3840 × 3072 internal-render cap (previously 3× and 2560 × 2048). Runtime visual/performance validation remains pending. |
 | Shared 270 cm ceiling layout | Lowered upper supports, slats, mattress, guardrails, related fastener details and upper pillows by 18.5 cm in both variants. This gives 76.5 cm each above the lower and upper mattresses under the illustrated 270 cm ceiling; the portable ladder is uniformly scaled to 0.91315 to meet the lowered guardrail. |
 | Build structure views | Added a first Build page with front, side and top dimensioned elevations. Red lines display each elevation's overall dimensions; blue component envelopes place compact live PyBullet AABB measurement labels directly on their objects, without a table or detached callouts. On-object labels use collision detection and are suppressed if an overlap cannot be avoided. |
+| Wood finish selection | Clicking/touching a detected wood component opens a finish chooser with the package's oak grain texture tinted natural oak, honey oak, walnut or light ash, plus a custom solid color. Wood visuals that share a URDF link with metal parts are separated into fixed visual-only child links at load time, so changing the wood leaves the handles and hardware unchanged. Original URDFs and model dimensions remain unmodified. Reset reloads original finishes. |
+| Wood finish smoke checks | Python compilation passed. An offscreen Qt/PyBullet run loaded all three registered models, detected wood links in each, and confirmed a finish update changes only wood visual colors while other visuals retain their original colors. The test also confirmed original URDF assets load from the generated temporary URDF. Desktop visual inspection remains pending. |
 
 ## Unresolved checks
 

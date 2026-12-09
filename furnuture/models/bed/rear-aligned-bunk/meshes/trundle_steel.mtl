@@ -1,0 +1,4 @@
+newmtl steel
+Kd 0.16 0.18 0.19
+Ks .2 .2 .2
+Ns 30
