@@ -355,7 +355,7 @@ class Viewer(QMainWindow):
         app=QApplication.instance()
         if app: app.setDoubleClickInterval(min(app.doubleClickInterval(),300))
         self.language=self._language(); self.render_scale=self._render_scale(); self.animation_seconds=self._animation_seconds(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
@@ -528,7 +528,7 @@ class Viewer(QMainWindow):
             return 'Select a model to load its recorded dimensions.' if self.language=='en' else '\u0627\u062e\u062a\u0631 \u0646\u0645\u0648\u0630\u062c\u0627\u064b \u0644\u0639\u0631\u0636 \u0623\u0628\u0639\u0627\u062f\u0647 \u0627\u0644\u0645\u0633\u062c\u0644\u0629.'
         try:
             c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
-            rows=c.execute('SELECT COALESCE(t.label,d.dimension_key),d.value_text,d.unit FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order LIMIT 6',(self.language,self.active.ident)).fetchall(); c.close()
+            rows=c.execute('SELECT COALESCE(t.label,d.dimension_key),d.value_text,d.unit FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
             return ' | '.join(f'{label}: {value} {unit}' for label,value,unit in rows) if rows else ('No recorded dimensions are available.' if self.language=='en' else '\u0644\u0627 \u062a\u0648\u062c\u062f \u0623\u0628\u0639\u0627\u062f \u0645\u0633\u062c\u0644\u0629.')
         except Exception:
             return 'No recorded dimensions are available.' if self.language=='en' else '\u0644\u0627 \u062a\u0648\u062c\u062f \u0623\u0628\u0639\u0627\u062f \u0645\u0633\u062c\u0644\u0629.'
@@ -562,16 +562,76 @@ class Viewer(QMainWindow):
             return reference.copy((number-1)*panel_width,0,panel_width,reference.height())
         return self.view.pixmap() if self.view.pixmap() else QPixmap()
     def _structure_view_image(self, view_name, width=1020, height=540):
-        """Render a dimensioned architectural reference view without changing the live camera."""
+        """Render a fitted, dimensioned fixed view without changing the live camera."""
         if self.body is None:
             return QPixmap()
-        angles={'front':(0,0),'side':(90,0),'top':(0,-90)}
-        yaw,pitch=angles[view_name]
-        projection=pb.computeProjectionMatrixFOV(35,width/height,0.05,30)
-        distance=max(3.6,self.camera_dist*1.12)
-        view=pb.computeViewMatrixFromYawPitchRoll(self.target,distance,yaw,pitch,0,2)
-        image=pb.getCameraImage(width,height,view,projection,renderer=pb.ER_TINY_RENDERER,
-            flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
+        axes={'front':(0,2,'X','Z'),'side':(1,2,'Y','Z'),'top':(0,1,'X','Y')}[view_name]
+        bounds=self._structure_visual_bounds()
+        for scene_body in self.scene_bodies:
+            try: bounds.append(pb.getAABB(scene_body,-1,physicsClientId=self.client))
+            except Exception: pass
+        bounds=[box for box in bounds if all(math.isfinite(float(value)) for point in box for value in point)]
+        if bounds:
+            mins=[min(box[0][i] for box in bounds) for i in range(3)]
+            maxs=[max(box[1][i] for box in bounds) for i in range(3)]
+        else:
+            mins=list(self.target); maxs=list(self.target)
+        extents=[max(0.0,maxs[i]-mins[i]) for i in range(3)]
+        # Visual-only models may not have collision AABBs. Fall back to their
+        # recorded overall dimensions, then to the largest component envelope.
+        if max(extents)<0.05:
+            recorded={}
+            try:
+                c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
+                rows=c.execute('SELECT dimension_key,value_text FROM dimensions WHERE model_id=?',(self.active.ident,)).fetchall(); c.close()
+                for key,value in rows:
+                    try: recorded[key]=[float(part.strip()) for part in value.replace('×','x').split('x') if part.strip()]
+                    except (TypeError,ValueError): continue
+            except Exception: pass
+            length=next((recorded[k][0] for k in ('overall_length','length') if k in recorded and recorded[k]),None)
+            depth=next((recorded[k][0] for k in ('overall_depth','depth','width') if k in recorded and recorded[k]),None)
+            height_value=next((recorded[k][0] for k in ('overall_height','height','height_target') if k in recorded and recorded[k]),None)
+            frame=recorded.get('component_frame',[])
+            if frame:
+                length=length or frame[0]
+                if len(frame)>1: depth=depth or frame[1]
+                if len(frame)>2: height_value=height_value or frame[2]
+            for axis,value in enumerate((length,depth,height_value)):
+                if value is not None: extents[axis]=max(0.01,value/100)
+            center=list(self.target)
+            mins=[center[i]-extents[i]/2 for i in range(3)]
+            maxs=[center[i]+extents[i]/2 for i in range(3)]
+        else:
+            center=[(mins[i]+maxs[i])/2 for i in range(3)]
+        horizontal_axis,vertical_axis=axes[0],axes[1]
+        aspect=width/height
+        half_height=max(extents[vertical_axis]/2,extents[horizontal_axis]/(2*aspect),0.25)*1.18
+        fov=35.0
+        distance=max(4.0,half_height/math.tan(math.radians(fov/2))*1.2+extents[3-horizontal_axis-vertical_axis]/2)
+        direction,up={'front':((0,-1,0),(0,0,1)),'side':((1,0,0),(0,0,1)),'top':((0,-1,0),(0,0,1))}[view_name]
+        eye=[center[i]+direction[i]*distance for i in range(3)]
+        view=pb.computeViewMatrix(eye,center,up)
+        projection=pb.computeProjectionMatrixFOV(fov,aspect,0.05,distance+max(extents)+5.0)
+        saved_poses=[]
+        if view_name=='top':
+            # TinyRenderer's vertical look-at becomes degenerate at the pole.
+            # Rotate the complete assembly into the front camera temporarily;
+            # this is a true top projection and every pose is restored at once.
+            quarter_turn=pb.getQuaternionFromEuler((math.pi/2,0,0))
+            for body_id in (self.body,*self.scene_bodies.keys()):
+                pos,orn=pb.getBasePositionAndOrientation(body_id,physicsClientId=self.client); saved_poses.append((body_id,pos,orn))
+                offset=[pos[i]-center[i] for i in range(3)]
+                rotated_offset,_=pb.multiplyTransforms((0,0,0),quarter_turn,offset,(0,0,0,1))
+                rotated_pos=[center[i]+rotated_offset[i] for i in range(3)]
+                _,rotated_orn=pb.multiplyTransforms((0,0,0),quarter_turn,(0,0,0),orn)
+                pb.resetBasePositionAndOrientation(body_id,rotated_pos,rotated_orn,physicsClientId=self.client)
+        try:
+            image=pb.getCameraImage(width,height,view,projection,renderer=pb.ER_TINY_RENDERER,
+                flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,lightDirection=[-1.0,-2.0,4.0],lightColor=[1.0,1.0,1.0],lightAmbientCoeff=0.25,lightDiffuseCoeff=0.85,lightSpecularCoeff=3.2,
+                physicsClientId=self.client)
+        finally:
+            for body_id,pos,orn in saved_poses:
+                pb.resetBasePositionAndOrientation(body_id,pos,orn,physicsClientId=self.client)
         pixels=np.asarray(image[2],dtype=np.uint8).reshape((height,width,4)).copy()
         segmentation=np.asarray(image[4],dtype=np.int32).reshape((height,width))
         body_ids=segmentation & ((1 << 24)-1)
@@ -581,10 +641,17 @@ class Viewer(QMainWindow):
         # Keep these drawing views about the structure, not the decorative room.
         pixels[:,:,:3][~model_pixels]=np.array([250,250,248],dtype=np.uint8)
         drawing=QPixmap.fromImage(QImage(pixels.tobytes(),width,height,QImage.Format_RGBA8888).copy())
-        axes={'front':(0,2,'X','Z'),'side':(1,2,'Y','Z'),'top':(0,1,'X','Y')}[view_name]
         ys,xs=np.where(model_pixels)
         if not len(xs):
-            return drawing
+            # Keep a useful, dimensioned view available even if a renderer
+            # omits segmentation for a visual-only model.
+            painter=QPainter(drawing); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor('#b12020'),2))
+            font=painter.font(); font.setPixelSize(16); font.setBold(True); painter.setFont(font)
+            painter.drawText(QRect(24,24,width-48,40),Qt.AlignmentFlag.AlignCenter,'No rendered geometry' if self.language=='en' else 'لا تظهر هندسة في هذا المسقط')
+            painter.drawText(QRect(24,height//2-25,width-48,32),Qt.AlignmentFlag.AlignCenter,f'{axes[2]} = {extents[axes[0]]*100:.1f} cm')
+            painter.drawText(QRect(24,height//2+10,width-48,32),Qt.AlignmentFlag.AlignCenter,f'{axes[3]} = {extents[axes[1]]*100:.1f} cm')
+            painter.end(); return drawing
         left,right,top,bottom=xs.min(),xs.max(),ys.min(),ys.max()
         painter=QPainter(drawing); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         pen=QPen(QColor('#b12020'),2); painter.setPen(pen)
@@ -594,15 +661,8 @@ class Viewer(QMainWindow):
         painter.drawLine(left,horizontal_y-7,left,horizontal_y+7); painter.drawLine(right,horizontal_y-7,right,horizontal_y+7)
         vertical_x=max(16,left-32); painter.drawLine(vertical_x,top,vertical_x,bottom)
         painter.drawLine(vertical_x-7,top,vertical_x+7,top); painter.drawLine(vertical_x-7,bottom,vertical_x+7,bottom)
-        all_bounds=[]
-        for link in range(-1,pb.getNumJoints(self.body,physicsClientId=self.client)):
-            try: all_bounds.append(pb.getAABB(self.body,link,physicsClientId=self.client))
-            except Exception: pass
-        for scene_body in self.scene_bodies:
-            try: all_bounds.append(pb.getAABB(scene_body,-1,physicsClientId=self.client))
-            except Exception: pass
-        if all_bounds:
-            overall=[(max(box[1][i] for box in all_bounds)-min(box[0][i] for box in all_bounds))*100 for i in range(3)]
+        if max(extents)>0:
+            overall=[value*100 for value in extents]
             painter.drawText((left+right)//2-48,horizontal_y+18,f'{axes[2]} = {overall[axes[0]]:.1f} cm')
             painter.save(); painter.translate(vertical_x-6,(top+bottom)//2+44); painter.rotate(-90)
             painter.drawText(0,0,f'{axes[3]} = {overall[axes[1]]:.1f} cm'); painter.restore()
@@ -639,6 +699,55 @@ class Viewer(QMainWindow):
                 label_rects.append(rect)
                 break
         painter.end(); return drawing
+    def _structure_visual_bounds(self):
+        """Return model bounds from visual meshes, including visual and link transforms."""
+        if self.structure_bounds_cache is not None:
+            return [self.structure_bounds_cache]
+        points=[]
+        try:
+            for shape in pb.getVisualShapeData(self.body,physicsClientId=self.client) or ():
+                link=int(shape[1]); geom=int(shape[2]); dims=shape[3]; filename=shape[4]
+                if isinstance(filename,bytes): filename=filename.decode(errors='replace')
+                local_pos=shape[5]; local_orn=shape[6]
+                if link<0:
+                    link_pos,link_orn=pb.getBasePositionAndOrientation(self.body,physicsClientId=self.client)
+                else:
+                    state=pb.getLinkState(self.body,link,computeForwardKinematics=True,physicsClientId=self.client)
+                    link_pos,link_orn=state[4],state[5]
+                origin_pos,origin_orn=pb.multiplyTransforms(link_pos,link_orn,local_pos,local_orn)
+                if geom==pb.GEOM_MESH and filename:
+                    mesh_path=Path(filename)
+                    if mesh_path.exists() and mesh_path.suffix.lower()=='.obj':
+                        scale=[float(v) for v in dims[:3]]
+                        with mesh_path.open('r',encoding='utf-8',errors='replace') as source:
+                            for line in source:
+                                if line.startswith('v '):
+                                    fields=line.split()
+                                    vertex=[float(fields[i+1])*scale[i] for i in range(3)]
+                                    world,_=pb.multiplyTransforms(origin_pos,origin_orn,vertex,(0,0,0,1))
+                                    points.append(world)
+                        continue
+                # Use a conservative transformed sphere for primitive or
+                # unsupported visual formats so they still contribute to fit.
+                radius=max((abs(float(v)) for v in dims),default=0.05)
+                if geom==pb.GEOM_BOX: radius*=math.sqrt(3)/2
+                radius=max(0.01,radius)
+                for dx in (-radius,radius):
+                    for dy in (-radius,radius):
+                        for dz in (-radius,radius):
+                            world,_=pb.multiplyTransforms(origin_pos,origin_orn,(dx,dy,dz),(0,0,0,1))
+                            points.append(world)
+        except Exception:
+            points=[]
+        if points:
+            self.structure_bounds_cache=(tuple(min(float(p[i]) for p in points) for i in range(3)),tuple(max(float(p[i]) for p in points) for i in range(3)))
+            return [self.structure_bounds_cache]
+        # Fall back to collision AABBs for formats we cannot inspect.
+        bounds=[]
+        for link in range(-1,pb.getNumJoints(self.body,physicsClientId=self.client)):
+            try: bounds.append(pb.getAABB(self.body,link,physicsClientId=self.client))
+            except Exception: pass
+        return bounds
     def _structure_views_page(self):
         page=QWidget(); outer=QVBoxLayout(page); outer.setContentsMargins(4,2,4,2); outer.setSpacing(7)
         title=QLabel('Structure views and component dimensions' if self.language=='en' else '\u0645\u0633\u0627\u0642\u0637 \u0627\u0644\u0647\u064a\u0643\u0644 \u0648\u0623\u0628\u0639\u0627\u062f \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062a')
@@ -821,10 +930,10 @@ class Viewer(QMainWindow):
         self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
-            visual_urdf,wood_meshes=self._prepare_visual_urdf()
+            visual_urdf,wood_meshes,self.metal_shapes_by_link=self._prepare_visual_urdf()
             try:
                 self.body=pb.loadURDF(str(visual_urdf),useFixedBase=True,flags=pb.URDF_USE_SELF_COLLISION,physicsClientId=self.client)
             finally:
@@ -834,6 +943,7 @@ class Viewer(QMainWindow):
                 self.link_indices[info[12].decode()]=i
                 if info[2] in (pb.JOINT_PRISMATIC,pb.JOINT_REVOLUTE): self.joints.append((i,info[1].decode(),float(info[8]),float(info[9])))
             self.wood_shapes_by_link=self._find_wood_visual_shapes(wood_meshes)
+            self._apply_metal_finish()
             movable_by_link={i:(i,name,lo,hi) for i,name,lo,hi in self.joints}
             for link in range(pb.getNumJoints(self.body,physicsClientId=self.client)):
                 ancestor=link
@@ -923,10 +1033,13 @@ class Viewer(QMainWindow):
                 if w: w.deleteLater()
         try:
             c=sqlite3.connect('file:'+self.active.db.resolve().as_posix()+'?mode=ro',uri=True)
-            rows=c.execute('SELECT d.dimension_key,d.value_text,d.unit,COALESCE(t.label,d.dimension_key) FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
-            for key,value,unit,label in rows:
+            rows=c.execute('SELECT d.dimension_key,d.value_text,d.unit,COALESCE(t.label,d.dimension_key),d.status FROM dimensions d LEFT JOIN dimension_text t ON t.model_id=d.model_id AND t.dimension_key=d.dimension_key AND t.lang=? WHERE d.model_id=? ORDER BY d.sort_order',(self.language,self.active.ident)).fetchall(); c.close()
+            for key,value,unit,label,status in rows:
+                status_labels_en={'target':'Target','provisional':'Provisional mesh measurement','verified':'Geometry checked'}
+                status_labels_ar={'target':'مستهدف','provisional':'قياس تقريبي من الشبكة','verified':'تم التحقق من الهندسة'}
+                status_label=(status_labels_ar if self.language=='ar' else status_labels_en).get(status,status)
                 for index,layout in enumerate(layouts):
-                    w=QLabel(f'<b>{label}</b><br>{value} {unit}')
+                    w=QLabel(f'<b>{label}</b><br>{value} {unit}<br><small>{status_label}</small>')
                     w.setWordWrap(True)
                     if index: w.setObjectName('dimensionValue')
                     layout.addWidget(w)
@@ -937,7 +1050,7 @@ class Viewer(QMainWindow):
             warn.setStyleSheet('color:#ffbd72;font-weight:bold' if index else 'color:#9b241b;font-weight:bold')
             layout.addWidget(warn)
     def _joint_changed(self,i,val,label):
-        pb.resetJointState(self.body,i,val,physicsClientId=self.client); label.setText(f'{val:.2f} m'); self.render()
+        pb.resetJointState(self.body,i,val,physicsClientId=self.client); self.structure_bounds_cache=None; label.setText(f'{val:.2f} m'); self.render()
     def _toggle_axis_rotation(self, axis, checked):
         if checked:
             for other,button in self.axis_rotation_buttons.items():
@@ -1089,7 +1202,8 @@ class Viewer(QMainWindow):
         requested_scale=min(self.render_scale,1.0) if preview else self.render_scale
         scale=min(requested_scale,max_w/w,max_h/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
         proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
-        img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,physicsClientId=self.client)
+        img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,
+            lightDirection=[-1.0,-2.0,4.0],lightColor=[1.0,1.0,1.0],lightAmbientCoeff=0.25,lightDiffuseCoeff=0.85,lightSpecularCoeff=3.2,physicsClientId=self.client)
         self.view.segmentation=np.asarray(img[4],dtype=np.int32).reshape((rh,rw)).copy()
         pixels=np.asarray(img[2],dtype=np.uint8).reshape((rh,rw,4)).copy()
         seg=np.asarray(img[4],dtype=np.int32).reshape((rh,rw))
@@ -1169,22 +1283,32 @@ class Viewer(QMainWindow):
         self.color_changed=True
         self.render(); self.statusBar().showMessage('Color updated for the selected item.')
     def _prepare_visual_urdf(self):
-        """Separate wood from other materials on mixed links for per-component styling."""
+        """Separate wood visuals and classify metal visuals from the package metadata."""
         wood_tokens=('wood','oak','timber','veneer','plywood','interior')
         try:
             root=ET.parse(self.active.urdf).getroot()
         except (OSError,ET.ParseError):
             raise ValueError(f'Could not read model URDF: {self.active.urdf}')
-        wood_meshes={}
+        wood_meshes={}; metal_visuals={}
+        metal_tokens=('steel','metal','silver','chrome','alumin','iron','brass','gold','copper','alloy')
         for element in root.findall('link'):
             link_name=element.get('name','')
-            names=set(); wood_visuals=[]; other_visuals=[]
+            names=set(); wood_visuals=[]; other_visuals=[]; flagged=[]
             for visual in element.findall('visual'):
                 mesh=visual.find('./geometry/mesh')
                 mesh_name=Path(mesh.get('filename','')).name.lower() if mesh is not None else ''
                 material=visual.find('material')
                 material_name=(material.get('name','').lower() if material is not None else '')
                 is_wood=any(token in material_name for token in wood_tokens) or any(token in mesh_name for token in wood_tokens)
+                metal_names=material_name+' '+mesh_name+' '+link_name.lower()
+                if mesh is not None:
+                    mesh_path=(self.active.urdf.parent/mesh.get('filename','')).resolve()
+                    try:
+                        with mesh_path.open('r',encoding='utf-8',errors='replace') as mesh_source:
+                            metal_names+=' '+' '.join(line.split(maxsplit=1)[1].strip() for line in mesh_source if line.lower().startswith('usemtl '))
+                    except OSError: pass
+                is_metal=any(token in metal_names for token in metal_tokens)
+                flagged.append((is_wood,is_metal))
                 if is_wood:
                     wood_visuals.append(visual)
                     if mesh_name: names.add(mesh_name)
@@ -1196,6 +1320,8 @@ class Viewer(QMainWindow):
                 existing={item.get('name') for item in root.findall('link')}
                 while child_name in existing:
                     child_name=f'{link_name}__other_visuals_{suffix}'; suffix+=1
+                metal_indices=[i for i,(_,is_metal) in enumerate(row for row in flagged if not row[0]) if is_metal]
+                if metal_indices: metal_visuals[child_name]=metal_indices
                 child=ET.Element('link',{'name':child_name})
                 inertial=ET.SubElement(child,'inertial'); ET.SubElement(inertial,'mass',{'value':'0.001'})
                 ET.SubElement(inertial,'inertia',{'ixx':'0.000001','ixy':'0','ixz':'0','iyy':'0.000001','iyz':'0','izz':'0.000001'})
@@ -1205,6 +1331,9 @@ class Viewer(QMainWindow):
                 ET.SubElement(joint,'parent',{'link':link_name}); ET.SubElement(joint,'child',{'link':child_name})
                 insert_at=next((i for i,item in enumerate(list(root)) if item.tag=='joint'),len(root))
                 root.insert(insert_at,child); root.insert(insert_at+1,joint)
+            else:
+                metal_indices=[i for i,(_,is_metal) in enumerate(flagged) if is_metal]
+                if metal_indices: metal_visuals[link_name]=metal_indices
         # A generated URDF in the OS temp folder must use absolute paths for package assets.
         for mesh in root.findall('.//mesh'):
             filename=mesh.get('filename','')
@@ -1217,7 +1346,23 @@ class Viewer(QMainWindow):
         try: ET.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
         except Exception:
             path.unlink(missing_ok=True); raise
-        return path,wood_meshes
+        return path,wood_meshes,metal_visuals
+    def _apply_metal_finish(self):
+        """Give metal visuals strong specular reflections without shining fabric or wood."""
+        if self.body is None: return
+        base_name=self._base_link_name()
+        colors={}; counters={}
+        for shape in pb.getVisualShapeData(self.body,physicsClientId=self.client) or ():
+            link=int(shape[1]); index=counters.get(link,0); counters[link]=index+1
+            colors[(link,index)]=shape[7]
+        for name,shape_indices in self.metal_shapes_by_link.items():
+            link=-1 if name==base_name else self.link_indices.get(name)
+            if link is None: continue
+            for shape_index in shape_indices:
+                rgba=colors.get((link,shape_index),(0.55,0.58,0.62,1.0))
+                brighter=[min(0.98,max(0.0,float(rgba[i])*1.35+0.02)) for i in range(3)]+[float(rgba[3])]
+                try: pb.changeVisualShape(self.body,link,shapeIndex=shape_index,rgbaColor=brighter,specularColor=[1.0,1.0,1.0],physicsClientId=self.client)
+                except Exception: pass
     def _find_wood_visual_shapes(self,wood_meshes):
         """Map each wood-only PyBullet link to its local visual shape indices."""
         by_index={index:name for name,index in self.link_indices.items()}
@@ -1291,6 +1436,7 @@ class Viewer(QMainWindow):
             progress=min(1,(now-started_at)/self.animation_seconds)
             value=start+(target-start)*progress
             pb.resetJointState(self.body,idx,value,physicsClientId=self.client)
+            self.structure_bounds_cache=None
             self.animations[idx]=(start,target,started_at)
             for joint,slider in self.controls:
                 if joint==idx:
@@ -1360,6 +1506,7 @@ class Viewer(QMainWindow):
             if n: printer.newPage()
             if self.closed_action.isChecked() and self.body is not None:
                 for i,_,_,_ in self.joints: pb.resetJointState(self.body,i,0,physicsClientId=self.client)
+                self.structure_bounds_cache=None
             if key not in ('current','all'): self.preset(key)
             self.render(); painter.setPen(Qt.black); painter.drawText(30,40,self._localized_name(self.active) if self.active else 'Furniture')
             title=self.t(key); painter.drawText(30,70,title)
@@ -1376,6 +1523,7 @@ class Viewer(QMainWindow):
         if saved and self.body is not None:
             self.camera_yaw,self.camera_pitch,self.camera_roll,self.camera_dist=saved[:4]
             for (i,_,_,_),val in zip(self.joints,saved[4]): pb.resetJointState(self.body,i,val,physicsClientId=self.client)
+            self.structure_bounds_cache=None
             for (i,slider),(joint,val) in zip(self.controls,zip(self.joints,saved[4])):
                 if joint[0]==i and joint[3]>joint[2]:
                     slider.blockSignals(True); slider.setValue(round((val-joint[2])/(joint[3]-joint[2])*1000)); slider.blockSignals(False)
