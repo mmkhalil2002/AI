@@ -355,7 +355,7 @@ class Viewer(QMainWindow):
         app=QApplication.instance()
         if app: app.setDoubleClickInterval(min(app.doubleClickInterval(),300))
         self.language=self._language(); self.render_scale=self._render_scale(); self.animation_seconds=self._animation_seconds(); self.rows=[]; self.visible_rows=[]; self.active=None; self.client=pb.connect(pb.DIRECT)
-        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
+        self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.room_colors={}; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]; self.control_value_labels={}; self.camera_yaw=45; self.camera_pitch=-12; self.camera_roll=0; self.camera_dist=4.6; self.target=[0,0,1.1]
         self.timer=QTimer(self); self.timer.setTimerType(Qt.TimerType.PreciseTimer); self.timer.timeout.connect(self._animate); self.animations={}
         self.auto_rotation_axis=None; self.auto_rotation_body=None; self.axis_rotation_buttons={}; self._rotation_last_tick=0.0
         self.rotation_timer=QTimer(self); self.rotation_timer.setTimerType(Qt.TimerType.PreciseTimer); self.rotation_timer.setInterval(16); self.rotation_timer.timeout.connect(self._auto_rotate)
@@ -382,7 +382,7 @@ class Viewer(QMainWindow):
         return {'low':1.0,'medium':1.5,'high':2.0,'ultra':4.0}.get(quality,2.0)
     def _animation_seconds(self):
         """Read a bounded movement duration so slow frames cannot add extra delay."""
-        duration_ms=180
+        duration_ms=1600
         try:
             for line in (self.root/'config'/'.common-env').read_text(encoding='utf-8').splitlines():
                 if line.startswith('ANIMATION_MS='):
@@ -930,7 +930,7 @@ class Viewer(QMainWindow):
         self.active=self.visible_rows[index]
         self.model_title.setText(self._localized_name(self.active))
         self._sync_model_menu()
-        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
+        self.timer.stop(); self.animations.clear(); pb.resetSimulation(physicsClientId=self.client); self.body=None; self.scene_bodies={}; self.room_bodies=[]; self.room_colors={}; self.structure_bounds_cache=None; self.selected_scene_body=None; self.rotation_target='bed'; self.selected_color_link=None; self.selected_wood_link=None; self.wood_shapes_by_link={}; self.wood_texture_ids={}; self.metal_shapes_by_link={}; self.color_changed=False; self.joints=[]; self.link_indices={}; self.pick_joint_by_link={}; self.controls=[]
         if not self.active.urdf.exists(): QMessageBox.warning(self,'Model unavailable',str(self.active.urdf)); return
         try:
             visual_urdf,wood_meshes,self.metal_shapes_by_link=self._prepare_visual_urdf()
@@ -941,9 +941,16 @@ class Viewer(QMainWindow):
             for i in range(pb.getNumJoints(self.body,physicsClientId=self.client)):
                 info=pb.getJointInfo(self.body,i,physicsClientId=self.client)
                 self.link_indices[info[12].decode()]=i
-                if info[2] in (pb.JOINT_PRISMATIC,pb.JOINT_REVOLUTE): self.joints.append((i,info[1].decode(),float(info[8]),float(info[9])))
+                if info[2] in (pb.JOINT_PRISMATIC,pb.JOINT_REVOLUTE):
+                    name=info[1].decode(); lo=float(info[8]); hi=float(info[9])
+                    # Retain the model's full drawer/mattress travel. Limit the
+                    # trundle to a supported deployment so it still overlaps
+                    # the frame instead of looking detached at full extension.
+                    if name=='trundle_joint': hi=min(hi,lo+1.20)
+                    self.joints.append((i,name,lo,hi))
             self.wood_shapes_by_link=self._find_wood_visual_shapes(wood_meshes)
             self._apply_metal_finish()
+            self._tint_white_mattresses()
             movable_by_link={i:(i,name,lo,hi) for i,name,lo,hi in self.joints}
             for link in range(pb.getNumJoints(self.body,physicsClientId=self.client)):
                 ancestor=link
@@ -975,40 +982,62 @@ class Viewer(QMainWindow):
             body=pb.loadURDF(str(asset),basePosition=(x,y,z),baseOrientation=orientation,useFixedBase=False,globalScaling=scale,physicsClientId=self.client)
             self.scene_bodies[body]=key
     def _load_room_environment(self):
-        surfaces=(([5.0,5.0,0.05],[0,0,-0.06],[0.63,0.55,0.44,1]),
-                  ([5.0,0.05,1.35],[0,3.3,1.35],[0.86,0.83,0.77,1]),
-                  ([0.05,5.0,1.35],[-3.4,0,1.35],[0.78,0.75,0.69,1]),
-                  ([5.0,5.0,0.05],[0,0,2.75],[0.92,0.90,0.85,1]))
-        for half_extents,position,color in surfaces:
-            visual=pb.createVisualShape(pb.GEOM_BOX,halfExtents=half_extents,rgbaColor=color,physicsClientId=self.client)
-            self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=visual,basePosition=position,physicsClientId=self.client))
-        picture_frame=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.78,0.03,0.54],rgbaColor=[0.36,0.19,0.08,1],physicsClientId=self.client)
-        picture=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.018,0.44],rgbaColor=[0.94,0.72,0.42,1],physicsClientId=self.client)
-        picture_hill=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.012,0.14],rgbaColor=[0.20,0.40,0.18,1],physicsClientId=self.client)
-        picture_sun=pb.createVisualShape(pb.GEOM_SPHERE,radius=0.09,rgbaColor=[1.0,0.88,0.28,1],physicsClientId=self.client)
+        # Force display colors after TinyRenderer lighting. Its room-scale
+        # specular highlights otherwise wash light furniture surfaces to white.
+        def add_room_body(shape,position,rgb,orientation=(0,0,0,1)):
+            body=pb.createMultiBody(baseMass=0,baseVisualShapeIndex=shape,basePosition=position,
+                baseOrientation=orientation,physicsClientId=self.client)
+            self.room_bodies.append(body); self.room_colors[body]=tuple(rgb)
+        matte=[0,0,0]
+        surfaces=(([5.0,5.0,0.05],[0,0,-0.06],[0.22,0.22,0.21,1],[58,55,50]),
+                  ([5.0,0.05,1.35],[0,3.3,1.35],[0.72,0.73,0.68,1],[202,195,177]),
+                  ([0.05,5.0,1.35],[-3.4,0,1.35],[0.62,0.68,0.64,1],[151,169,155]),
+                  ([5.0,5.0,0.05],[0,0,2.75],[0.57,0.63,0.65,1],[151,169,174]))
+        for half_extents,position,color,rgb in surfaces:
+            visual=pb.createVisualShape(pb.GEOM_BOX,halfExtents=half_extents,rgbaColor=color,specularColor=matte,physicsClientId=self.client)
+            add_room_body(visual,position,rgb)
+        # Large-format warm-stone tiles with narrow dark grout.
+        tile_rgba=([0.48,0.45,0.39,1],[0.53,0.50,0.44,1])
+        tile_rgb=([143,134,116],[158,149,131])
+        tile_shapes=[pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.485,0.485,0.003],rgbaColor=color,specularColor=matte,physicsClientId=self.client)
+                     for color in tile_rgba]
+        for row in range(10):
+            for col in range(10):
+                x=-4.5+col; y=-4.5+row
+                color_index=(row+col)%2
+                add_room_body(tile_shapes[color_index],[x,y,-0.007],tile_rgb[color_index])
+        picture_frame=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.78,0.03,0.54],rgbaColor=[0.20,0.13,0.08,1],specularColor=matte,physicsClientId=self.client)
+        picture_mat=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.72,0.022,0.48],rgbaColor=[0.83,0.77,0.65,1],specularColor=matte,physicsClientId=self.client)
+        picture=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.015,0.44],rgbaColor=[0.30,0.49,0.60,1],specularColor=matte,physicsClientId=self.client)
+        picture_hill=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.012,0.14],rgbaColor=[0.38,0.38,0.28,1],specularColor=matte,physicsClientId=self.client)
+        picture_ridge=pb.createVisualShape(pb.GEOM_BOX,halfExtents=[0.68,0.010,0.07],rgbaColor=[0.64,0.36,0.24,1],specularColor=matte,physicsClientId=self.client)
+        picture_sun=pb.createVisualShape(pb.GEOM_SPHERE,radius=0.09,rgbaColor=[0.95,0.65,0.29,1],specularColor=matte,physicsClientId=self.client)
         light=pb.createVisualShape(pb.GEOM_SPHERE,radius=0.22,rgbaColor=[1.0,0.88,0.54,1],physicsClientId=self.client)
         side_orientation=pb.getQuaternionFromEuler((0,0,math.pi/2))
-        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_frame,basePosition=[-3.24,-0.55,1.88],baseOrientation=side_orientation,physicsClientId=self.client))
-        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture,basePosition=[-3.20,-0.55,1.88],baseOrientation=side_orientation,physicsClientId=self.client))
-        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_hill,basePosition=[-3.17,-0.55,1.66],baseOrientation=side_orientation,physicsClientId=self.client))
-        self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=picture_sun,basePosition=[-3.16,-0.23,2.06],physicsClientId=self.client))
+        add_room_body(picture_frame,[-3.24,-0.55,1.88],[60,39,23],side_orientation)
+        add_room_body(picture_mat,[-3.20,-0.55,1.88],[211,197,166],side_orientation)
+        add_room_body(picture,[-3.16,-0.55,1.88],[83,132,158],side_orientation)
+        add_room_body(picture_hill,[-3.13,-0.55,1.73],[104,104,76],side_orientation)
+        add_room_body(picture_ridge,[-3.11,-0.55,1.91],[168,97,63],side_orientation)
+        add_room_body(picture_sun,[-3.11,-0.27,2.09],[244,166,74])
         self.room_bodies.append(pb.createMultiBody(baseMass=0,baseVisualShapeIndex=light,basePosition=[1.8,0,2.55],physicsClientId=self.client))
     def _joint_widgets(self):
         while self.move_layout.count():
             item=self.move_layout.takeAt(0); w=item.widget(); w and w.deleteLater()
-        self.controls=[]
+        self.controls=[]; self.control_value_labels={}
         for idx,name,lo,hi in self.joints:
             label,minimum,maximum=self._joint_text(name)
             row=QFrame(); row.setObjectName('jointRow'); form=QVBoxLayout(row); form.setContentsMargins(7,5,7,5); form.setSpacing(3)
             heading=QHBoxLayout(); title=QLabel(label); title.setObjectName('jointTitle'); heading.addWidget(title,1)
-            current=pb.getJointState(self.body,idx,physicsClientId=self.client)[0]; val=QLabel(f'{current:.2f} m'); heading.addWidget(val); form.addLayout(heading)
+            current=pb.getJointState(self.body,idx,physicsClientId=self.client)[0]; val=QLabel(f'{current:.2f} m'); self.control_value_labels[idx]=val; heading.addWidget(val); form.addLayout(heading)
             slider=QSlider(Qt.Horizontal); slider.setRange(0,1000); slider.setValue(0)
             if hi>lo:
                 slider.blockSignals(True); slider.setValue(round((current-lo)/(hi-lo)*1000)); slider.blockSignals(False)
             slider.setToolTip(f'Adjust {label.lower()} position')
             slider.valueChanged.connect(lambda n,i=idx,a=lo,b=hi,v=val:self._joint_changed(i,a+(b-a)*n/1000,v))
             buttons=QHBoxLayout(); close=QPushButton(minimum); op=QPushButton(maximum); close.setToolTip(f'Move {label.lower()} to {minimum.lower()}'); op.setToolTip(f'Move {label.lower()} to {maximum.lower()}'); buttons.addWidget(close); buttons.addWidget(op)
-            close.clicked.connect(lambda checked=False,s=slider:s.setValue(0)); op.clicked.connect(lambda checked=False,s=slider:s.setValue(1000))
+            close.clicked.connect(lambda checked=False,i=idx,v=lo:self._animate_joint_to(i,v))
+            op.clicked.connect(lambda checked=False,i=idx,v=hi:self._animate_joint_to(i,v))
             form.addWidget(slider); form.addLayout(buttons); self.move_layout.addWidget(row); self.controls.append((idx,slider))
         reset=QPushButton(self.t('reset')); reset.setToolTip('Close moving parts and restore the default camera'); reset.clicked.connect(self.reset_model); self.move_layout.addWidget(reset)
     def _joint_text(self,name):
@@ -1050,7 +1079,22 @@ class Viewer(QMainWindow):
             warn.setStyleSheet('color:#ffbd72;font-weight:bold' if index else 'color:#9b241b;font-weight:bold')
             layout.addWidget(warn)
     def _joint_changed(self,i,val,label):
+        self.animations.pop(i,None)
         pb.resetJointState(self.body,i,val,physicsClientId=self.client); self.structure_bounds_cache=None; label.setText(f'{val:.2f} m'); self.render()
+    def _animate_joint_to(self,index,target):
+        if self.body is None: return
+        joint=next((item for item in self.joints if item[0]==index),None)
+        if joint is None: return
+        _,_,lower,upper=joint
+        target=max(lower,min(upper,float(target)))
+        current=float(pb.getJointState(self.body,index,physicsClientId=self.client)[0])
+        if abs(target-current)<1e-4:
+            self.animations.pop(index,None); return
+        span=max(upper-lower,1e-6)
+        travel_fraction=min(1.0,abs(target-current)/span)
+        duration=self.animation_seconds*(0.45+0.55*math.sqrt(travel_fraction))
+        self.animations[index]=(current,target,time.monotonic(),duration)
+        self.timer.start(16)
     def _toggle_axis_rotation(self, axis, checked):
         if checked:
             for other,button in self.axis_rotation_buttons.items():
@@ -1198,16 +1242,28 @@ class Viewer(QMainWindow):
         w=max(480,self.view.width()); h=max(360,self.view.height())
         # Keep still images sharp; use a responsive preview while automatic rotation is running.
         preview=bool(self.auto_rotation_axis or self.animations)
-        max_w,max_h=(1280,960) if preview else (3840,3072)
-        requested_scale=min(self.render_scale,1.0) if preview else self.render_scale
-        scale=min(requested_scale,max_w/w,max_h/h); rw=max(w,round(w*scale)); rh=max(h,round(h*scale))
+        max_w,max_h=(800,600) if preview else (3840,3072)
+        requested_scale=min(self.render_scale,0.6) if preview else self.render_scale
+        scale=min(requested_scale,max_w/w,max_h/h)
+        rw=max(320,min(max_w,round(w*scale))); rh=max(240,min(max_h,round(h*scale)))
         proj=pb.computeProjectionMatrixFOV(45,rw/rh,0.05,20); view_matrix=self._camera()
         img=pb.getCameraImage(rw,rh,view_matrix,proj,renderer=pb.ER_TINY_RENDERER,flags=pb.ER_SEGMENTATION_MASK_OBJECT_AND_LINKINDEX,
             lightDirection=[-1.0,-2.0,4.0],lightColor=[1.0,1.0,1.0],lightAmbientCoeff=0.25,lightDiffuseCoeff=0.85,lightSpecularCoeff=3.2,physicsClientId=self.client)
         self.view.segmentation=np.asarray(img[4],dtype=np.int32).reshape((rh,rw)).copy()
         pixels=np.asarray(img[2],dtype=np.uint8).reshape((rh,rw,4)).copy()
         seg=np.asarray(img[4],dtype=np.int32).reshape((rh,rw))
-        pixels[:,:,:3][seg<0]=np.array([250,250,248],dtype=np.uint8)
+        pixels[:,:,:3][seg<0]=np.array([160,164,168],dtype=np.uint8)
+        if self.room_colors:
+            body_ids=seg & ((1<<24)-1)
+            max_room_id=max(self.room_colors)
+            room_palette=np.zeros((max_room_id+1,3),dtype=np.uint8)
+            room_lookup=np.zeros(max_room_id+1,dtype=bool)
+            for body_id,rgb in self.room_colors.items():
+                room_palette[body_id]=rgb; room_lookup[body_id]=True
+            valid=(seg>=0)&(body_ids<=max_room_id)
+            room_mask=np.zeros(seg.shape,dtype=bool)
+            room_mask[valid]=room_lookup[body_ids[valid]]
+            pixels[:,:,:3][room_mask]=room_palette[body_ids[room_mask]]
         q=QImage(pixels.tobytes(),rw,rh,QImage.Format_RGBA8888).copy()
         self.view.setPixmap(QPixmap.fromImage(q).scaled(self.view.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
         self.axis_handle.raise_()
@@ -1262,8 +1318,8 @@ class Viewer(QMainWindow):
             i,name,lo,hi=joint
             now=pb.getJointState(self.body,i,physicsClientId=self.client)[0]
             target=hi if abs(now-lo)<abs(now-hi) else lo
-            self.animations[i]=(now,target,time.monotonic())
-            self.timer.start(16); self.statusBar().showMessage(self._joint_text(name)[0]); return
+            self._animate_joint_to(i,target)
+            self.statusBar().showMessage(self._joint_text(name)[0]); return
     def begin_component_interaction(self,x,y):
         body_id=self._body_at_view_position(x,y)
         if body_id in self.scene_bodies:
@@ -1363,6 +1419,21 @@ class Viewer(QMainWindow):
                 brighter=[min(0.98,max(0.0,float(rgba[i])*1.35+0.02)) for i in range(3)]+[float(rgba[3])]
                 try: pb.changeVisualShape(self.body,link,shapeIndex=shape_index,rgbaColor=brighter,specularColor=[1.0,1.0,1.0],physicsClientId=self.client)
                 except Exception: pass
+    def _tint_white_mattresses(self):
+        """Give white mattress meshes a soft blue tint while retaining their textures."""
+        if self.body is None: return
+        by_index={index:name.lower() for name,index in self.link_indices.items()}
+        by_index[-1]=self._base_link_name().lower()
+        counters={}
+        for shape in pb.getVisualShapeData(self.body,physicsClientId=self.client) or ():
+            link=int(shape[1]); shape_index=counters.get(link,0); counters[link]=shape_index+1
+            filename=shape[4].decode('utf-8','ignore') if isinstance(shape[4],bytes) else str(shape[4] or '')
+            mesh_name=Path(filename.replace('\\','/')).name.lower()
+            link_name=by_index.get(link,'')
+            is_mattress=('mattress' in link_name or 'trundle' in link_name or
+                         (link_name in ('lower','upper') and mesh_name.startswith(link_name+'_')))
+            if 'white' in mesh_name and is_mattress:
+                pb.changeVisualShape(self.body,link,shapeIndex=shape_index,rgbaColor=[0.48,0.68,0.88,1.0],physicsClientId=self.client)
     def _find_wood_visual_shapes(self,wood_meshes):
         """Map each wood-only PyBullet link to its local visual shape indices."""
         by_index={index:name for name,index in self.link_indices.items()}
@@ -1432,17 +1503,20 @@ class Viewer(QMainWindow):
         if not self.animations:self.timer.stop(); return
         done=[]
         now=time.monotonic()
-        for idx,(start,target,started_at) in list(self.animations.items()):
-            progress=min(1,(now-started_at)/self.animation_seconds)
-            value=start+(target-start)*progress
+        for idx,(start,target,started_at,duration) in list(self.animations.items()):
+            progress=max(0.0,min(1.0,(now-started_at)/duration))
+            eased=progress*progress*progress*(progress*(progress*6.0-15.0)+10.0)
+            value=start+(target-start)*eased
             pb.resetJointState(self.body,idx,value,physicsClientId=self.client)
             self.structure_bounds_cache=None
-            self.animations[idx]=(start,target,started_at)
+            self.animations[idx]=(start,target,started_at,duration)
             for joint,slider in self.controls:
                 if joint==idx:
                     meta=next((j for j in self.joints if j[0]==idx),None)
                     if meta and meta[3]>meta[2]:
                         slider.blockSignals(True); slider.setValue(round((value-meta[2])/(meta[3]-meta[2])*1000)); slider.blockSignals(False)
+            value_label=self.control_value_labels.get(idx)
+            if value_label: value_label.setText(f'{value:.2f} m')
             if progress>=1: done.append(idx)
         for idx in done:self.animations.pop(idx,None)
         self.render()
@@ -1483,12 +1557,12 @@ class Viewer(QMainWindow):
             pb.resetBasePositionAndOrientation(self.body,(0,0,0),(0,0,0,1),physicsClientId=self.client)
         self.rotation_timer.stop(); self.rotation_timer.setInterval(16); self.auto_rotation_axis=None; self.auto_rotation_body=None; self._rotation_last_tick=0.0
         for button in self.axis_rotation_buttons.values(): button.setChecked(False)
-        self.timer.stop(); self.animations.clear()
         joint_meta={idx:(name,lo,hi) for idx,name,lo,hi in self.joints}
         for idx,s in self.controls:
             name,lo,hi=joint_meta[idx]; home=self._joint_home(name,lo,hi)
             value=lo if home is None else home
-            s.setValue(round((value-lo)/(hi-lo)*1000) if hi>lo else 0)
+            self._animate_joint_to(idx,value)
+        if not self.animations: self.timer.stop()
         self._fit_camera()
         self.render()
     def set_language(self,lang):
