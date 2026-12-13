@@ -64,6 +64,7 @@ TWILIO_VOICE_WEBHOOK_URL=https://your-host.ngrok-free.dev/voice
 TWILIO_TTS_VOICE=Polly.Joanna-Neural
 CLINIC_TZ=America/Chicago
 CLINIC_NAME=EPIC Therapist
+SESSION_DURATION=30
 WORKING_HOURS_START=8
 WORKING_HOURS_END=17
 WORKING_DAYS=0,1,2,3,4
@@ -75,7 +76,8 @@ CLINIC_HOLIDAYS=New Year's Day,Memorial Day,Independence Day,Labor Day,Thanksgiv
 QWEN_MODEL=qwen3:1.7b
 ```
 
-Appointments must fit entirely within the opening and closing hours in
+`SESSION_DURATION` sets the length in minutes for new appointments and
+reschedules. Appointments must fit entirely within the opening and closing hours in
 `CLINIC_TZ` and cannot overlap the lunch break. Working days are numbered from
 Monday (0) through Sunday (6). Set both lunch times to the same value to
 disable the break.

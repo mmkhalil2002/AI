@@ -19,7 +19,7 @@ def doctor_name_hints(names):
     return ", ".join(dict.fromkeys(phrase for phrase in phrases if phrase))
 
 
-def match_doctor(speech, doctors):
+def matching_doctors(speech, doctors):
     spoken = set(name_parts(speech)) - FILLERS
     names = {key: set(name_parts(name)) for key, name in doctors.items()}
 
@@ -29,10 +29,10 @@ def match_doctor(speech, doctors):
     best = max(scores.values(), default=0)
     matches = [key for key, score in scores.items() if score == best]
     if best:
-        return matches[0] if len(matches) == 1 else None
+        return matches
 
-    # Try a clipped name or a small transcription error only if it identifies one doctor.
-    matches = [
+    # A clipped name or transcription error can still narrow the list.
+    return [
         key for key, parts in names.items()
         if any(
             (len(word) >= 3 and part.startswith(word))
@@ -40,4 +40,13 @@ def match_doctor(speech, doctors):
             for word in spoken for part in parts
         )
     ]
-    return matches[0] if len(matches) == 1 else None
+
+
+def distinguishing_name(names):
+    parts = [name_parts(name) for name in names]
+    if all(len(name) > 1 for name in parts):
+        if len({name[-1] for name in parts}) == 1 and len({name[0] for name in parts}) > 1:
+            return "first name"
+        if len({name[0] for name in parts}) == 1 and len({name[-1] for name in parts}) > 1:
+            return "last name"
+    return "full name"

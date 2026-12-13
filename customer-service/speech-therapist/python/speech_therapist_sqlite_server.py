@@ -109,8 +109,8 @@ from dateutil.tz import gettz as _gettz
 from appointment_sms import send_patient_text
 from caller_details import NAME_HINTS, clean_name, compact_birth_date_options, normalize_birth_date, repair_birth_date, valid_name
 from clinic_hours import ClinicHours
-from doctor_names import doctor_name_hints, match_doctor
-from receptionist_config import APP_DIR, load_environment
+from doctor_names import distinguishing_name, doctor_name_hints, matching_doctors
+from receptionist_config import APP_DIR, load_environment, session_duration_minutes
 from voice_menu import spoken_menu_choice
 from voice_prompts import MENU_HINTS, receptionist_greeting, spoken_address
 
@@ -158,8 +158,7 @@ MAX_RECORD_TIME = int(os.getenv("MAX_RECORD_TIME", "60"))
 
 MAX_NUMBER_DR_RETRY = int(os.getenv("MAX_NUMBER_DR_RETRY", 3))
 MAX_APPT_RETRIEVED_FROM_CALNDER = int(os.getenv("MAX_APPT_RETRIEVED_FROM_CALENDER", 50))
-# 🔧 Appointment duration in minutes (can be 15, 30, 60)
-APPOINTMENT_DURATION_MINUTES = int(os.getenv("APPOINTMENT_DURATION_MINUTES", 30))
+SESSION_DURATION = session_duration_minutes()
 # 🌐 Global settings
 MAX_TIME_SELECTION_ATTEMPTS = int(os.getenv("MAX_TIME_SELECTION_ATTEMPTS", 3))
 # Define working days (0 = Monday, 6 = Sunday)
@@ -178,7 +177,6 @@ CLINIC_NAME = os.getenv("CLINIC_NAME", "").strip() or "EPIC Therapist"
 #from datetime import time
 CLINIC_HOURS = ClinicHours(CLINIC_TZ)
 
-SESSION_TIME = int(os.getenv("SESSION_TIME", 30))
 
 USE_GPT = False
 DEBUG  = True
@@ -517,9 +515,9 @@ def get_next_available_slots(
 
     # ---- defaults ----
     if duration_minutes is None:
-        duration_minutes = int(globals().get("APPOINTMENT_DURATION_MINUTES", 30))
-    if duration_minutes not in (15, 30, 45, 60):
-        duration_minutes = 30
+        duration_minutes = SESSION_DURATION
+    if duration_minutes <= 0:
+        raise ValueError("duration_minutes must be positive")
 
     if slot_step_minutes is None:
         slot_step_minutes = duration_minutes
@@ -2038,7 +2036,9 @@ def voice():
         return str(resp)
 
     def ask_for_doctor(preface, *, cancellation=False):
-        doctor_names = list(doctor_map.values())
+        candidates = session_data[call_sid].get("doctor_candidates")
+        doctor_names = [doctor_map[doctor_id] for doctor_id in candidates] if candidates else list(doctor_map.values())
+        name_type = distinguishing_name(doctor_names) if candidates else "first or last name"
         gather = Gather(
             input="speech", action="/voice", method="POST", actionOnEmptyResult=True,
             timeout=PAUSE_BETWEEN_DIGITS if cancellation else 5,
@@ -2046,12 +2046,21 @@ def voice():
             hints=doctor_name_hints(doctor_names), bargeIn=True,
         )
         gather.say(
-            f"{preface} Say your doctor's first or last name at any time. "
+            f"{preface} Say your doctor's {name_type} at any time. "
             f"The available doctors are {', '.join(doctor_names)}.",
             voice=VOICE,
         )
         resp.append(gather)
         return str(resp)
+
+    def doctor_matches(speech):
+        candidates = session_data[call_sid].get("doctor_candidates")
+        if candidates:
+            doctors = {doctor_id: doctor_map[doctor_id] for doctor_id in candidates}
+            matches = matching_doctors(speech, doctors)
+            if matches:
+                return matches
+        return matching_doctors(speech, doctor_map)
 
     def retry_short_reply(counter, ask_again):
         session = session_data[call_sid]
@@ -2368,7 +2377,13 @@ def voice():
         # 📍 Booking flow: the caller has just been asked to name a doctor.
         # Accepts a spoken first name, last name, or full name.
         # ----------------------------------------------------------------------
-        matched_id = match_doctor(speech_result, doctor_map)
+        matches = doctor_matches(speech_result)
+        if len(matches) > 1:
+            session_data[call_sid]["doctor_candidates"] = matches
+            return retry_short_reply(
+                "retry_booking", lambda: ask_for_doctor("More than one doctor matches that name."),
+            )
+        matched_id = matches[0] if matches else None
 
         # ------------------------------------------------------------------
         # ❌ Retry if no match
@@ -2383,6 +2398,7 @@ def voice():
         # ------------------------------------------------------------------
         # ✅ Success → Store doctor, move to phone collection
         # ------------------------------------------------------------------
+        session_data[call_sid].pop("doctor_candidates", None)
         session_data[call_sid]["doctor_id"] = matched_id
         session_data[call_sid]["stage"] = "collect_phone"
 
@@ -2875,11 +2891,6 @@ def voice():
             except Exception:
                 tz_local = _pytz.timezone("America/Chicago")
 
-            dur = globals().get("APPOINTMENT_DURATION_MINUTES") or 30
-            try: dur = int(dur)
-            except Exception: dur = 30
-            if dur not in (15,30,45,60): dur = 30
-
             if not day_str or not time_str:
                 raise ValueError("missing date or time")
 
@@ -2897,7 +2908,7 @@ def voice():
                 parsed = parsed.replace(year=today.year)
 
             start_local = parsed
-            end_local   = start_local + timedelta(minutes=dur)
+            end_local   = start_local + timedelta(minutes=SESSION_DURATION)
             start_utc = start_local.astimezone(_pytz.UTC).isoformat().replace("+00:00", "Z")
             end_utc   = end_local.astimezone(_pytz.UTC).isoformat().replace("+00:00", "Z")
             return (start_utc, end_utc)
@@ -3741,17 +3752,10 @@ def voice():
             resp.hangup()
             return str(resp)
 
-        # Compute end if missing (default 30m)
+        # Compute the end for sessions that only have a start time.
         if not appointment_end:
             try:
-                dur = None
-                for k in ("APPOINTMENT_DURATION_MINUTES", "SESSION_TIME", "SESSIUON_TIME"):
-                    v = globals().get(k)
-                    if v:
-                        try: dur = int(v); break
-                        except: pass
-                if dur not in (15, 30, 45, 60): dur = 30
-                end_dt = dt_utc + timedelta(minutes=dur)
+                end_dt = dt_utc + timedelta(minutes=SESSION_DURATION)
                 appointment_end = end_dt.astimezone(_pytz.UTC).isoformat()
             except Exception as e:
                 debug_print(f"book_appt_confirm: ❌ failed computing end time → {e}")
@@ -3930,14 +3934,17 @@ def voice():
             return ask_for_doctor("I didn't hear the doctor's name.", cancellation=True)
 
         session_data[call_sid].pop("silence_cancel_doc", None)
-        matched_id = match_doctor(selected_text, doctor_map)
-        if not matched_id:
+        matches = doctor_matches(selected_text)
+        if not matches and not session_data[call_sid].get("doctor_candidates"):
             try:
                 extracted_name = extract_doctor_name(selected_text)
                 if extracted_name:
-                    matched_id = match_doctor(extracted_name, doctor_map)
+                    matches = doctor_matches(extracted_name)
             except Exception as exc:
                 debug_print(f"cancel_appointment: doctor name fallback failed: {exc}")
+        if len(matches) > 1:
+            session_data[call_sid]["doctor_candidates"] = matches
+        matched_id = matches[0] if len(matches) == 1 else None
 
         # ------------------------------
         # 3) Still no match → retry with cap
@@ -3956,12 +3963,14 @@ def voice():
                 return str(resp)
 
             session_data[call_sid]["stage"] = "cancel_appointment"
-            return ask_for_doctor("Sorry, I didn't recognize that doctor's name.", cancellation=True)
+            preface = "More than one doctor matches that name." if matches else "Sorry, I didn't recognize that doctor's name."
+            return ask_for_doctor(preface, cancellation=True)
 
         # ------------------------------
         # 4) Proceed with matched doctor → next stage: phone number
         # ------------------------------
         session_data[call_sid]["doctor_id"] = matched_id
+        session_data[call_sid].pop("doctor_candidates", None)
         session_data[call_sid]["cancel"]["doctor"] = doctor_map[matched_id]
         session_data[call_sid]["stage"] = "cancel_appt_get_phone_number"
 
