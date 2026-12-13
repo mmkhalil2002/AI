@@ -1,0 +1,26 @@
+flowchart TD
+    Caller["Caller dials the clinic"] --> Twilio["Twilio answers the call"]
+    Twilio --> Tunnel["HTTPS tunnel forwards the voice webhook"]
+    Tunnel --> Version{"Python server running on the Raspberry Pi"}
+
+    Version --> Traditional["speech_therapist_sqlite_server.py"]
+    Version --> Chat["chat-speech_therapist_sqlite_server.py"]
+
+    Traditional --> Menu["Keypad or recognized menu phrase"]
+    Chat --> Input{"Recognized menu choice?"}
+    Input -->|Yes| Menu
+    Input -->|No| Qwen["Local Ollama server runs Qwen"]
+    Qwen --> Result{"Valid action?"}
+    Result -->|Yes| Workflow["Python follows the programmed workflow"]
+    Result -->|No or timeout| Retry["Ask again with the keypad menu"]
+    Retry --> Twilio
+
+    Menu --> Workflow
+    Workflow --> Schedule{"Appointment or other request?"}
+    Schedule -->|Appointment| Confirm["Check SQLite, then ask for confirmation"]
+    Confirm --> Answer{"Caller confirms?"}
+    Answer -->|Yes| Save["Save the change in SQLite"]
+    Answer -->|No| Reply["Send the spoken response to Twilio"]
+    Save --> Reply
+    Schedule -->|Billing or voicemail| Reply
+    Reply --> Twilio

@@ -1,0 +1,5 @@
+/config/.env-common
+/python/.env
+/config/.env-config
+/error/*.log
+/.runtime/

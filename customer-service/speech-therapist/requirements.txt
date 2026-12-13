@@ -1,0 +1,8 @@
+dateparser
+Flask
+openai
+python-dateutil
+python-dotenv
+pytz
+twilio
+tzdata
