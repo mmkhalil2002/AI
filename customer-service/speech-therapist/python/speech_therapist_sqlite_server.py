@@ -109,7 +109,7 @@ from dateutil.tz import gettz as _gettz
 from appointment_sms import send_patient_text
 from caller_details import NAME_HINTS, clean_name, compact_birth_date_options, normalize_birth_date, repair_birth_date, valid_name
 from clinic_hours import ClinicHours
-from doctor_names import distinguishing_name, doctor_name_hints, matching_doctors
+from doctor_names import DOCTOR_LIST_HINTS, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors
 from receptionist_config import APP_DIR, load_environment, session_duration_minutes
 from voice_menu import spoken_menu_choice
 from voice_prompts import MENU_HINTS, receptionist_greeting, spoken_address
@@ -2025,35 +2025,58 @@ def voice():
         resp.redirect("/voice")
         return resp
 
-    def listen_for_short_reply(prompt, hints):
+    def listen_for_short_reply(prompt, hints, *, play_before_listening=False):
         gather = Gather(
             input="speech dtmf", action="/voice", method="POST",
             timeout=5, speechTimeout=2, numDigits=1, hints=hints, bargeIn=True,
             actionOnEmptyResult=True,
         )
+        if play_before_listening:
+            resp.say(prompt, voice=VOICE)
+        else:
+            gather.say(prompt, voice=VOICE)
+        resp.append(gather)
+        return str(resp)
+
+    def ask_for_doctor(preface, *, cancellation=False, list_request=None):
+        session = session_data[call_sid]
+        candidates = session.get("doctor_candidates")
+        doctor_ids = candidates or list(doctor_map)
+        doctor_names = [doctor_map[doctor_id] for doctor_id in doctor_ids]
+        name_type = distinguishing_name(doctor_names) if candidates else "name"
+        gather = Gather(
+            input="speech dtmf" if list_request else "speech",
+            numDigits=1 if list_request else None,
+            action="/voice", method="POST", actionOnEmptyResult=True,
+            timeout=PAUSE_BETWEEN_DIGITS if cancellation else 8,
+            speechTimeout=SPEECH_INPUT_DURATION if cancellation else 2,
+            hints=f"{DOCTOR_LIST_HINTS}, {doctor_name_hints(doctor_names)}", bargeIn=True,
+        )
+        prompt = f"{preface} Say your doctor's {name_type}, or say 'list'.".strip()
+        if list_request:
+            start = session.get("doctor_list_offset", 0) if list_request == "more" else 0
+            end = start + 2
+            page = doctor_names[start:end]
+            session["doctor_key_choices"] = dict(zip(("1", "2"), doctor_ids[start:end]))
+            session["doctor_list_offset"] = min(end, len(doctor_names))
+            listing = " ".join(f"For {name}, press {key}." for key, name in enumerate(page, 1))
+            if not listing:
+                listing = "There are no more doctors."
+            instruction = f"Say your doctor's {name_type}"
+            if end < len(doctor_names):
+                instruction += ", or say 'more'"
+            prompt = f"{preface} {listing} {instruction}.".strip()
+        else:
+            session.pop("doctor_key_choices", None)
         gather.say(prompt, voice=VOICE)
         resp.append(gather)
         return str(resp)
 
-    def ask_for_doctor(preface, *, cancellation=False):
-        candidates = session_data[call_sid].get("doctor_candidates")
-        doctor_names = [doctor_map[doctor_id] for doctor_id in candidates] if candidates else list(doctor_map.values())
-        name_type = distinguishing_name(doctor_names) if candidates else "first or last name"
-        gather = Gather(
-            input="speech", action="/voice", method="POST", actionOnEmptyResult=True,
-            timeout=PAUSE_BETWEEN_DIGITS if cancellation else 5,
-            speechTimeout=SPEECH_INPUT_DURATION if cancellation else 2,
-            hints=doctor_name_hints(doctor_names), bargeIn=True,
-        )
-        gather.say(
-            f"{preface} Say your doctor's {name_type} at any time. "
-            f"The available doctors are {', '.join(doctor_names)}.",
-            voice=VOICE,
-        )
-        resp.append(gather)
-        return str(resp)
-
     def doctor_matches(speech):
+        choices = session_data[call_sid].get("doctor_key_choices", {})
+        if dtmf_digits:
+            doctor_id = choices.get(dtmf_digits)
+            return [doctor_id] if doctor_id else []
         candidates = session_data[call_sid].get("doctor_candidates")
         if candidates:
             doctors = {doctor_id: doctor_map[doctor_id] for doctor_id in candidates}
@@ -2139,7 +2162,7 @@ def voice():
         session_data[call_sid] = {"stage": "intent"}
 
         prompt = receptionist_greeting(CLINIC_NAME, "I can also help you update your card on file.")
-        return listen_for_short_reply(prompt, MENU_HINTS)
+        return listen_for_short_reply(prompt, MENU_HINTS, play_before_listening=True)
 
 
     elif stage == "intent":
@@ -2377,9 +2400,13 @@ def voice():
         # 📍 Booking flow: the caller has just been asked to name a doctor.
         # Accepts a spoken first name, last name, or full name.
         # ----------------------------------------------------------------------
+        list_request = doctor_list_request(speech_result)
+        if list_request:
+            return ask_for_doctor("", list_request=list_request)
         matches = doctor_matches(speech_result)
         if len(matches) > 1:
             session_data[call_sid]["doctor_candidates"] = matches
+            session_data[call_sid].pop("doctor_list_offset", None)
             return retry_short_reply(
                 "retry_booking", lambda: ask_for_doctor("More than one doctor matches that name."),
             )
@@ -2389,16 +2416,23 @@ def voice():
         # ❌ Retry if no match
         # ------------------------------------------------------------------
         if matched_id is None:
-            debug_print("Booking doctor name was not recognized.")
+            if speech_result:
+                app.logger.warning("Booking doctor name: transcript did not match a doctor.")
+                preface = "I heard you, but couldn't match that name to a doctor."
+            else:
+                app.logger.warning("Booking doctor name: no speech transcript received.")
+                preface = "I didn't hear a doctor's name."
             return retry_short_reply(
                 "retry_booking",
-                lambda: ask_for_doctor("Sorry, I didn't catch the doctor's name."),
+                lambda: ask_for_doctor(preface),
             )
 
         # ------------------------------------------------------------------
         # ✅ Success → Store doctor, move to phone collection
         # ------------------------------------------------------------------
         session_data[call_sid].pop("doctor_candidates", None)
+        session_data[call_sid].pop("doctor_list_offset", None)
+        session_data[call_sid].pop("doctor_key_choices", None)
         session_data[call_sid]["doctor_id"] = matched_id
         session_data[call_sid]["stage"] = "collect_phone"
 
@@ -3919,7 +3953,10 @@ def voice():
         session_data[call_sid].setdefault("cancel", {})
 
         selected_text = speech_result.strip()
-        if not selected_text:
+        list_request = doctor_list_request(selected_text)
+        if list_request:
+            return ask_for_doctor("", cancellation=True, list_request=list_request)
+        if not selected_text and dtmf_digits not in session_data[call_sid].get("doctor_key_choices", {}):
             tries = session_data[call_sid].get("silence_cancel_doc", 0) + 1
             session_data[call_sid]["silence_cancel_doc"] = tries
             debug_print(f"cancel_appointment: 🤐 No input detected (silence count={tries})")
@@ -3944,6 +3981,7 @@ def voice():
                 debug_print(f"cancel_appointment: doctor name fallback failed: {exc}")
         if len(matches) > 1:
             session_data[call_sid]["doctor_candidates"] = matches
+            session_data[call_sid].pop("doctor_list_offset", None)
         matched_id = matches[0] if len(matches) == 1 else None
 
         # ------------------------------
@@ -3971,6 +4009,8 @@ def voice():
         # ------------------------------
         session_data[call_sid]["doctor_id"] = matched_id
         session_data[call_sid].pop("doctor_candidates", None)
+        session_data[call_sid].pop("doctor_list_offset", None)
+        session_data[call_sid].pop("doctor_key_choices", None)
         session_data[call_sid]["cancel"]["doctor"] = doctor_map[matched_id]
         session_data[call_sid]["stage"] = "cancel_appt_get_phone_number"
 

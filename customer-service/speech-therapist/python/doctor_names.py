@@ -7,6 +7,20 @@ import re
 TITLES = {"dr", "doctor", "doc", "docor", "docter"}
 FILLERS = {"the", "and", "can", "could", "want", "would", "like", "please", "with", "see", "book"}
 NAME_VARIANTS = {"sarah": ("Sara",), "sara": ("Sarah",)}
+DOCTOR_LIST_HINTS = "list, list the doctor, list the doctors, more doctors, more"
+
+
+def doctor_list_request(speech):
+    words = re.findall(r"[^\W\d_]+", speech.casefold())
+    request = " ".join(word for word in words if word not in {"please", "the", "me", "can", "you", "could"})
+    if request in {"more", "more doctors", "next", "next doctors", "next page"}:
+        return "more"
+    if request in {
+        "list", "list doctor", "list doctors", "list of doctors",
+        "doctor list", "doctors", "read doctors", "who are doctors",
+    }:
+        return "list"
+    return None
 
 
 def name_parts(text):
@@ -29,6 +43,16 @@ def matching_doctors(speech, doctors):
     best = max(scores.values(), default=0)
     matches = [key for key, score in scores.items() if score == best]
     if best:
+        return matches
+
+    # Prefer known spelling variants over approximate matches.
+    aliases = {
+        variant.casefold()
+        for word in spoken
+        for variant in NAME_VARIANTS.get(word, ())
+    }
+    matches = [key for key, parts in names.items() if parts & aliases]
+    if matches:
         return matches
 
     # A clipped name or transcription error can still narrow the list.
