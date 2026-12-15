@@ -80,6 +80,12 @@ Start or check the server service with:
 sh config/run-server-ubuntu.sh
 ```
 
+Stop it through the same script with:
+
+```sh
+sh config/run-server-ubuntu.sh stop
+```
+
 The run script checks whether `robot-arm-server.service` is installed. If it is missing, the script calls `install-ubuntu.sh` to create the runtime environment and register the service. It then checks the protected `server.env` token and enables and starts the service with `systemctl` if it is not already running. Run it as the normal Linux user, without `sudo`; it requests `sudo` only for service management. If the service secret is missing or invalid, add a valid `ARM_TOKEN` to `~/.config/robot-arm/server.env` and run the command again.
 
 For a one-time foreground run instead of the systemd service, stop the service first, then use:
