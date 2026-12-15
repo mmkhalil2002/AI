@@ -1,4 +1,6 @@
 /config/.env-common
+/config/.env-development
+/config/.env-commercial
 /python/.env
 /config/.env-config
 /error/*.log

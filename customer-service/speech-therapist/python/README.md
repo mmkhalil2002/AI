@@ -42,20 +42,20 @@ To open the configured Qwen model in the terminal, run
 `.\config\run-ollama.bat` on Windows or `bash config/run-ollama.sh` on Ubuntu.
 
 To stop a terminal Qwen session from another terminal, run
-`.\config\unrun-ollama.bat` on Windows or `bash config/unrun-ollama.sh` on Ubuntu.
+`.\config\stop_ollama.bat` on Windows or `bash config/stop_ollama.sh` on Ubuntu.
 Run `.\config\uninit.bat` or `bash config/uninit.sh` to stop the project's sessions.
 
 ## Start and stop the server
 
 On Windows, run `.\config\run-server.bat` to launch the chat server in the
-foreground. Use Ctrl+C or run `.\config\unrun-server.bat` from another terminal
+foreground. Use Ctrl+C or run `.\config\stop_server.bat` from another terminal
 to stop it.
 
 On Ubuntu, run `bash config/run-server.sh` as the account that owns the project.
 It registers `speech-therapist.service` with systemd when needed, starts it,
 and enables it at boot. The command may ask for `sudo` to configure systemd.
 Put settings needed at boot in `config/.env-common`.
-Use `bash config/unrun-server.sh` to stop the server and disable startup at boot.
+Use `bash config/stop_server.sh` to stop the server and disable startup at boot.
 View the service logs with `journalctl -u speech-therapist.service`.
 
 To run a server directly, start Ollama, change to the `python` directory,

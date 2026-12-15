@@ -103,8 +103,8 @@ account that runs the server.
 
 | Platform | Start | Stop | Restart |
 | --- | --- | --- | --- |
-| Windows | `.\config\run-server.bat` | `.\config\unrun-server.bat` | `.\config\rerun-server.bat` |
-| Ubuntu | `bash config/run-server.sh` | `bash config/unrun-server.sh` | `bash config/rerun-server.sh` |
+| Windows | `.\config\run-server.bat` | `.\config\stop_server.bat` | `.\config\rerun-server.bat` |
+| Ubuntu | `bash config/run-server.sh` | `bash config/stop_server.sh` | `bash config/rerun-server.sh` |
 
 The Windows server runs in the terminal. Ubuntu installs and enables
 `speech-therapist.service` at boot. Run the Ubuntu script as the project owner.
