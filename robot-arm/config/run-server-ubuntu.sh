@@ -10,9 +10,31 @@ unit_path=/etc/systemd/system/$service_name
 data_home=${XDG_DATA_HOME:-"$HOME/.local/share"}
 env_dir=${ARM_SERVER_ENV:-"$data_home/robot-arm/server-env"}
 
+if [ "${1:-}" = "stop" ]; then
+    if [ "$#" -ne 1 ]; then
+        printf 'Usage: sh config/run-server-ubuntu.sh [stop|--foreground]\n' >&2
+        exit 2
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        printf 'Run this script as the normal service user, without sudo.\n' >&2
+        exit 1
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        printf 'systemctl is not available; this Ubuntu run mode requires systemd.\n' >&2
+        exit 1
+    fi
+    if ! sudo systemctl is-active --quiet "$service_name"; then
+        printf 'The %s service is not running.\n' "$service_name"
+        exit 0
+    fi
+    sudo systemctl stop "$service_name"
+    printf 'The %s service has stopped.\n' "$service_name"
+    exit 0
+fi
+
 if [ "${1:-}" = "--foreground" ]; then
     if [ "$#" -ne 1 ]; then
-        printf 'Usage: sh config/run-server-ubuntu.sh [--foreground]\n' >&2
+        printf 'Usage: sh config/run-server-ubuntu.sh [stop|--foreground]\n' >&2
         exit 2
     fi
     if command -v systemctl >/dev/null 2>&1 && sudo systemctl is-active --quiet "$service_name"; then
@@ -30,7 +52,7 @@ if [ "${1:-}" = "--foreground" ]; then
 fi
 
 if [ "$#" -ne 0 ]; then
-    printf 'Usage: sh config/run-server-ubuntu.sh [--foreground]\n' >&2
+    printf 'Usage: sh config/run-server-ubuntu.sh [stop|--foreground]\n' >&2
     exit 2
 fi
 
