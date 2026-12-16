@@ -1,4 +1,4 @@
-/config/.env-common
+/config/.env-credentials
 /config/.env-development
 /config/.env-commercial
 /python/.env

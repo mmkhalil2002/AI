@@ -1,9 +1,13 @@
 """Send patient notifications after an appointment change is saved."""
 
+import os
+
 from twilio.base.exceptions import TwilioRestException
 
 
 def send_patient_text(client, sender, recipient, body, logger):
+    if os.getenv("APP_MODE") == "commercial":
+        return
     if not sender or not recipient:
         logger.error("Appointment text skipped because the sender or recipient is missing.")
         return

@@ -82,7 +82,7 @@ fi
 
 "${elevate[@]}" systemctl enable --now "$unit"
 
-if [[ -f config/.env-common || -f config/.env-config ]]; then
+if [[ -f config/.env-credentials ]]; then
     "${setup_user[@]}" mkdir -p .runtime/linux
     "${setup_user[@]}" flock .runtime/linux/ngrok.lock \
         /usr/bin/python3 -B config/ngrok_tunnel.py

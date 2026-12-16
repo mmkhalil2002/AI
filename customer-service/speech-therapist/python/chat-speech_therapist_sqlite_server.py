@@ -141,8 +141,10 @@ from datetime import datetime as _Datetime, timezone as _Tz
 from openai import OpenAI, APIConnectionError, AuthenticationError, RateLimitError, OpenAIError
 
 from flask import Flask, request, url_for
+from patient_data_protection import configure_patient_data_protection, run_receptionist
 
 app = Flask(__name__)
+COMMERCIAL = configure_patient_data_protection(app)
 app.url_map.strict_slashes = False
 # Environment & API setup
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
@@ -171,7 +173,7 @@ MAX_SILENCE_RETRIES = int(os.getenv("MAX_SILENCE_RETRIES", 3))
 
 MAX_GET_PHONE_RETRIES = int(os.getenv("MAX_GET_PHONE_RETRIES", 3))
 
-DB_FOLDER = "appointment_data"
+DB_FOLDER = os.environ["COMMERCIAL_DATA_DIR"] if COMMERCIAL else "appointment_data"
 DB_FILE   = os.path.join(DB_FOLDER, "customers.json")  # human-readable, not JSON
 # Global working config
 # 2) Read from env, with a safe default
@@ -215,7 +217,8 @@ else:
 def debug_print(msg: str) -> None:
     """Your app already defines this; keep here for completeness if not imported."""
     try:
-        print(msg)
+        if not COMMERCIAL:
+            print(msg)
     except Exception:
         pass
 
@@ -381,7 +384,9 @@ session_data = {}
 
 
 
-SCHEDULE_DB = Path(os.getenv("SCHEDULE_DB", os.path.join(DB_FOLDER, "appointments.sqlite3")))
+SCHEDULE_DB = Path(DB_FOLDER) / "appointments.sqlite3"
+if not COMMERCIAL and os.getenv("SCHEDULE_DB"):
+    SCHEDULE_DB = Path(os.environ["SCHEDULE_DB"])
 
 
 @contextmanager
@@ -731,8 +736,9 @@ def gpt_speak(prompt):
     Tries to use GPT to answer a prompt. Falls back to rule-based logic on error or quota limits.
     Caches responses to avoid duplicate API calls.
     """
+    if COMMERCIAL:
+        return fallback_response(prompt)
     print(f"📨 Prompt: {prompt}")
-    print(f"🔑 Using API Key (first 8 chars): {OPENAI_API_KEY[:8] if OPENAI_API_KEY else 'Not set'}")
     if USE_GPT == False:
         return fallback_response (prompt)
     else:
@@ -823,6 +829,8 @@ def extract_doctor_name(speech_text):
              If GPT is unavailable or uncertain, return the original input as fallback.
     """
 
+    if COMMERCIAL:
+        return speech_text
     if not speech_text.strip():
         return ""
 
@@ -880,22 +888,17 @@ def extract_phone_number(speech_text: str) -> str:
         print("📞 extract_phone_number: Input is empty.")
         return ""
 
-    print(f"🗣️ Original speech input: '{speech_text}'")
 
     # 🧼 Step 1: Remove all characters except digits, spaces, and dashes
     cleaned = _re.sub(r"[^\d\s\-]", "", speech_text)
-    print(f"🔍 Cleaned speech (kept digits/spaces/dashes): '{cleaned}'")
 
     # 🔢 Step 2: Extract digits only
     digits = _re.sub(r"[^\d]", "", cleaned)
-    print(f"📞 Digits only: '{digits}'")
 
     # ✅ Step 3: Check length
     if 7 <= len(digits) <= 11:
-        print(f"✅ Valid phone number found: {digits}")
         return digits
     else:
-        print(f"❌ Invalid phone number length: {len(digits)} digits")
         return ""
 
 
@@ -1788,7 +1791,6 @@ def sms_reply():
     incoming_msg = request.form.get("Body")        # SMS text content
     from_number = request.form.get("From")         # Phone number (e.g., +12025550123)
 
-    print(f"📩 Message from {from_number}: {incoming_msg}")
 
     # 📂 Step 2: Prepare the file path using the sender's phone number
     sms_dir = "sms"
@@ -2291,6 +2293,11 @@ def voice():
 
             if choice == "5":
                 # ✅ Voicemail
+                if COMMERCIAL:
+                    resp.say("Please contact our front desk to leave a message.", voice=VOICE)
+                    resp.hangup()
+                    session_data.pop(call_sid, None)
+                    return str(resp)
                 print("📩 DTMF=5 → voicemail")
                 session_data.setdefault(call_sid, {})
                 session_data[call_sid]["stage"] = "voicemail"
@@ -3414,7 +3421,7 @@ def voice():
                 phone_e164, customer_dob, effective_name, replacing=replacement_id,
             )
         except sqlite3.Error:
-            app.logger.exception("Appointment database write failed")
+            app.logger.error("Appointment database write failed")
             resp.say("The appointment system is unavailable. Please call again later.", VOICE)
             resp.hangup()
             session_data.pop(call_sid, None)
@@ -3859,7 +3866,7 @@ def voice():
             ))
             return str(resp)
         except sqlite3.Error:
-            app.logger.exception("Appointment database operation failed")
+            app.logger.error("Appointment database operation failed")
             resp.say("The appointment system is unavailable. Please call again later.", VOICE)
             resp.hangup()
             session_data.pop(call_sid, None)
@@ -3880,4 +3887,4 @@ def voice():
 if __name__ == "__main__":
     with schedule_connection():
         pass
-    app.run(host="0.0.0.0", port=5000)
+    run_receptionist(app, COMMERCIAL)

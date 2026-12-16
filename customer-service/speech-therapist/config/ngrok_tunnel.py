@@ -18,9 +18,7 @@ ORIGIN = "http://127.0.0.1:5000"
 
 
 def tunnel_settings():
-    settings = dotenv_values(CONFIG / ".env-common", encoding="utf-8-sig")
-    if "TUNNEL_PROVIDER" not in settings:
-        settings = dotenv_values(CONFIG / ".env-config", encoding="utf-8-sig")
+    settings = dotenv_values(CONFIG / ".env-credentials", encoding="utf-8-sig")
     return settings if settings.get("TUNNEL_PROVIDER") == "ngrok" else None
 
 

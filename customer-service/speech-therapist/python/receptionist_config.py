@@ -11,8 +11,9 @@ ROOT = APP_DIR.parent
 
 
 def load_environment():
-    for path in (ROOT / "config" / ".env-common", APP_DIR / ".env", ROOT / ".env"):
-        load_dotenv(path, override=False)
+    for path in (ROOT / "config" / ".env-credentials", ROOT / "config" / ".env-common",
+                 APP_DIR / ".env", ROOT / ".env"):
+        load_dotenv(path, override=False, encoding="utf-8-sig")
 
 
 def session_duration_minutes():

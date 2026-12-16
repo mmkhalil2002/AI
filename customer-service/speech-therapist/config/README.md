@@ -27,10 +27,10 @@ Run commands from the project root.
 
 ## Use ngrok
 
-Copy `.env-config.example` to `config/.env-common` if the shared file is missing.
+Copy `.env-credentials.example` to `config/.env-credentials` for a new installation. The repository includes `config/.env-common` for shared clinic and model settings.
 Set `TUNNEL_PROVIDER=ngrok` and fill in the assigned `NGROK_HOSTNAME`,
 `NGROK_AUTHTOKEN`, and the app's Twilio settings. Keep credentials in the
-Git-ignored shared file.
+Git-ignored `config/.env-credentials` file.
 
 Run `.\config\init.bat` on Windows or `bash config/init.sh` on Raspberry Pi
 OS or Ubuntu to install dependencies. Start the server with
@@ -43,7 +43,7 @@ with **HTTP POST** after verifying the public route.
 
 ## Domain registration for future use
 
-Keep `funlearning4u.com` registered with GoDaddy for future website or email
+Keep the domain in `config/.env-credentials` registered with GoDaddy for future website or email
 use. The current ngrok setup uses its assigned hostname and requires no domain
 changes. [GoDaddy sign-in](https://sso.godaddy.com/)
 
@@ -53,7 +53,7 @@ changes. [GoDaddy sign-in](https://sso.godaddy.com/)
 
 In Twilio Console, copy the Account SID, reveal the Auth Token, and copy the
 test phone number in E.164 format. Use the account or subaccount that owns the
-number. Set these variables in `config/.env-common`.
+number. Put the Twilio settings below in `config/.env-credentials` and the clinic and model settings in `config/.env-common`.
 [Find the Twilio Account SID and Auth Token](https://help.twilio.com/articles/55716118489243)
 
 ```dotenv
@@ -86,7 +86,7 @@ named holidays that fall on a weekend. Add an `MM-DD` date for an annual
 closure or a `YYYY-MM-DD` date for a one-time closure. Leave
 `CLINIC_HOLIDAYS` empty to disable holiday closures.
 
-The app checks exported variables first, then `config/.env-common`. It also supports `python/.env` and the root `.env` as fallbacks. Use files for settings needed by the Ubuntu boot
+The app checks exported variables first, then `config/.env-credentials` and `config/.env-common`. It also supports `python/.env` and the root `.env` as fallbacks. Use files for settings needed by the Ubuntu boot
 service. Keep credentials out of Git, and limit access to the file to the
 account that runs the server.
 
@@ -125,7 +125,7 @@ On Ubuntu, use `systemctl status speech-therapist.service` and
 
 ### 3. Verify ngrok and configure Twilio
 
-Set `TWILIO_VOICE_WEBHOOK_URL` in `config/.env-common` to the full public HTTPS
+Set `TWILIO_VOICE_WEBHOOK_URL` in `config/.env-credentials` to the full public HTTPS
 voice endpoint. For ngrok, use `https://<ngrok-hostname>/voice`. A GET to this
 URL should return HTTP 405 and list POST in the Allow header.
 
@@ -151,7 +151,7 @@ If the number should also receive SMS in this app, set its incoming message
 | Symptom | Check |
 | --- | --- |
 | Local connection refused | Confirm the app is running and listening on port 5000. |
-| Local route responds, public route fails | Check that ngrok is running with the hostname saved in `config/.env-common`. |
+| Local route responds, public route fails | Check that ngrok is running with the hostname saved in `config/.env-credentials`. |
 | Public route responds, but Twilio reports an error | Check the number's webhook URL and POST method, then inspect the call details and webhook errors in Twilio. |
 | Keypad works, but Qwen doesn't classify speech | Confirm Ollama is reachable at `127.0.0.1:11434` and that `ollama list` includes the configured model. |
 | Works in a shell, fails after Ubuntu reboot | Run `bash config/run-server.sh` to restart ngrok after reboot. |

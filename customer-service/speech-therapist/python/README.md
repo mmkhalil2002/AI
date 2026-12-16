@@ -31,7 +31,7 @@ Ollama if needed, and download `qwen3:1.7b` if it is missing. They use the
 installed Python directly. The Windows script uses WinGet for missing software.
 Ubuntu may prompt for `sudo` to install system packages.
 
-Supply your Twilio settings through environment variables or `config/.env-common`.
+Supply your Twilio settings through environment variables or `config/.env-credentials`.
 The Python servers and launcher also read `python/.env` and the root `.env`
 as fallbacks, in that order. Set `QWEN_MODEL` there to select a different Ollama model. Keep
 `doctors_map.json` and any staff-approved forwarding numbers in the `python`

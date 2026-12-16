@@ -6,3 +6,4 @@ python-dotenv
 pytz
 twilio
 tzdata
+waitress
