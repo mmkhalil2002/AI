@@ -1,19 +1,32 @@
-"""Send patient notifications after an appointment change is saved."""
+"""Send a brief text after a successful appointment change."""
 
 import os
+import re
 
-from twilio.base.exceptions import TwilioRestException
+from twilio.http.http_client import TwilioHttpClient
+from twilio.rest import Client
 
 
-def send_patient_text(client, sender, recipient, body, logger):
-    if os.getenv("APP_MODE") == "commercial":
+def send_appointment_text(recipient, action, logger):
+    message = {
+        "booked": "Your appointment is confirmed.",
+        "rescheduled": "Your appointment has been rescheduled.",
+        "cancelled": "Your appointment has been cancelled.",
+    }[action]
+
+    sid = os.getenv("TWILIO_ACCOUNT_SID")
+    token = os.getenv("TWILIO_AUTH_TOKEN")
+    sender = os.getenv("TWILIO_NUMBER")
+    if not all((sid, token, sender, re.fullmatch(r"\+[1-9][0-9]{6,14}", recipient or ""))):
+        logger.warning("Appointment text skipped because messaging settings or the recipient are missing or invalid.")
         return
-    if not sender or not recipient:
-        logger.error("Appointment text skipped because the sender or recipient is missing.")
-        return
+
     try:
-        client.messages.create(body=body, from_=sender, to=recipient)
-    except TwilioRestException as exc:
-        logger.error("Twilio rejected an appointment text (HTTP %s, code %s).", exc.status, exc.code)
-    except Exception as exc:
-        logger.error("Appointment text request failed (%s).", type(exc).__name__)
+        client = Client(sid, token, http_client=TwilioHttpClient(timeout=5))
+        client.messages.create(
+            from_=sender,
+            to=recipient,
+            body=message,
+        )
+    except Exception:
+        logger.warning("Appointment text delivery request failed.")

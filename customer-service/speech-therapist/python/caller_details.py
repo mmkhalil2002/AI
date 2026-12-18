@@ -8,6 +8,8 @@ import unicodedata
 
 
 NAME_HINTS = "Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Omar,Fatima,Khalil"
+BIRTH_DATE_KEYPAD_PROMPT = "Enter two digits for the month, two for the day, and two or four for the year, then press pound."
+BIRTH_DATE_PROMPT = "Please say your date of birth. " + BIRTH_DATE_KEYPAD_PROMPT
 SMALL_NUMBERS = {
     word: number for number, word in enumerate(
         "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
@@ -43,6 +45,19 @@ def _birth_date_text(month, day, year, year_length):
     return date(year, month, day).strftime("%m/%d/%Y")
 
 
+def _birth_date_candidates(month, day, year, year_length):
+    years = (1900 + year, 2000 + year) if year_length == 2 else (year,)
+    candidates = []
+    for full_year in years:
+        try:
+            value = date(full_year, month, day)
+        except ValueError:
+            continue
+        if date(1900, 1, 1) <= value <= date.today():
+            candidates.append(value)
+    return tuple(candidates)
+
+
 def repair_birth_date(speech):
     """Repair two observed ways the speech recognizer groups numeric dates."""
     text = re.sub(r"^(?:(?:um|uh|yeah|yes|ok(?:ay)?|well)[\s,.]+)+", "", speech.strip(), flags=re.I)
@@ -76,20 +91,39 @@ def repair_birth_date(speech):
 
 
 def compact_birth_date_options(speech):
-    digits = speech.strip().rstrip(".!?")
-    if not re.fullmatch(r"[0-9]{5}", digits):
+    text = speech.strip().rstrip(".!?")
+    if not re.fullmatch(r"[0-9]+(?:[\s-]+[0-9]+)*", text):
+        return ()
+    parts = re.split(r"[\s-]+", text)
+    if len(parts) > 1 and not all(len(part) == 1 for part in parts):
+        return ()
+    digits = "".join(parts)
+    if not 4 <= len(digits) <= 8:
+        return ()
+    if len(digits) == 4 and 1900 <= int(digits) <= date.today().year:
         return ()
     options = []
-    for split in (1, 2):
-        month, day, year = digits[:split], digits[split:3], digits[3:]
-        candidate = repair_birth_date(f"{int(month):02d}{int(day):02d}{year}")
-        if candidate and candidate not in options:
-            options.append(candidate)
+    for year_length in (2, 4):
+        year = digits[-year_length:]
+        for month_length in (1, 2):
+            day_length = len(digits) - year_length - month_length
+            if day_length not in (1, 2):
+                continue
+            month = digits[:month_length]
+            day = digits[month_length:month_length + day_length]
+            for candidate in _birth_date_candidates(int(month), int(day), int(year), year_length):
+                if candidate not in options:
+                    options.append(candidate)
     return tuple(options)
 
 
-def normalize_birth_date(speech):
-    """Convert common spoken numeric dates to unambiguous month/day/year text."""
+def keypad_birth_date_options(digits):
+    if re.fullmatch(r"[0-9]{6}|[0-9]{8}", digits):
+        return _birth_date_candidates(int(digits[:2]), int(digits[2:4]), int(digits[4:]), len(digits) - 4)
+    return compact_birth_date_options(digits)
+
+
+def _spoken_date_text(speech):
     def number(match):
         tens, *ones = re.split(r"[ -]+", match[0].lower())
         if tens == "oh":
@@ -101,6 +135,28 @@ def normalize_birth_date(speech):
         speech.strip().rstrip(".?!"),
     )
     text = NUMBER_WORDS.sub(number, text)
+    return re.sub(r"\b(\d+)\s*(?:st|nd|rd|th|d)\b", r"\1", text, flags=re.I)
+
+
+def spoken_birth_date_options(speech):
+    text = _spoken_date_text(speech)
+    options = compact_birth_date_options(text)
+    if options:
+        return options
+    parts = re.split(r"[\s/.,;:'’-]+", text)
+    if len(parts) == 3 and re.fullmatch(r"[0-9]{1,2}", parts[1]) and re.fullmatch(r"[0-9]{2}", parts[2]):
+        month = int(parts[0]) if re.fullmatch(r"[0-9]{1,2}", parts[0]) else MONTH_NUMBERS.get(parts[0].casefold())
+        if month:
+            return _birth_date_candidates(month, int(parts[1]), int(parts[2]), 2)
+    repaired = repair_birth_date(text)
+    if repaired and re.search(r"(?:^|[\s/.,;:-])[0-9]{2}$", text):
+        return _birth_date_candidates(repaired.month, repaired.day, repaired.year % 100, 2)
+    return (repaired,) if repaired else ()
+
+
+def normalize_birth_date(speech):
+    """Convert common spoken numeric dates to unambiguous month/day/year text."""
+    text = _spoken_date_text(speech)
     parts = re.split(r"[\s/.,;:\-]+", text)
     if not all(part.isdecimal() for part in parts):
         # Also handle month names with a spoken year such as "December 11 nineteen sixty-five".
@@ -109,7 +165,7 @@ def normalize_birth_date(speech):
         if named and named[1].lower() in MONTH_NUMBERS:
             return _birth_date_text(MONTH_NUMBERS[named[1].lower()], int(named[2]), int(named[3]), len(named[3]))
         return text
-    if len(parts) == 8 and all(len(part) == 1 for part in parts):
+    if len(parts) in (6, 8) and all(len(part) == 1 for part in parts):
         parts = ["".join(parts[:2]), "".join(parts[2:4]), "".join(parts[4:])]
     elif len(parts) == 1 and len(parts[0]) == 8:
         digits = parts[0]

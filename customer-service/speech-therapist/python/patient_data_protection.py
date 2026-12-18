@@ -1,32 +1,31 @@
-"""Commercial-mode safeguards shared by both receptionist servers."""
+"""Patient-data safeguards shared by both receptionist servers."""
 
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import abort, request
+from dotenv import dotenv_values
 from twilio.request_validator import RequestValidator
 from werkzeug.exceptions import HTTPException
 
 
 def configure_patient_data_protection(app):
-    mode = os.getenv("APP_MODE", "development")
-    if mode == "development":
-        return False
-    if mode != "commercial":
-        raise RuntimeError("APP_MODE must be development or commercial.")
-
     webhook = urlsplit(os.getenv("TWILIO_VOICE_WEBHOOK_URL", ""))
     token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
     if (webhook.scheme != "https" or not webhook.hostname or webhook.username is not None
             or webhook.path not in {"/voice", "/voice/"} or webhook.query or webhook.fragment
             or not token):
-        raise RuntimeError("Commercial mode requires an HTTPS /voice URL and TWILIO_AUTH_TOKEN.")
-    data_dir = Path(os.getenv("COMMERCIAL_DATA_DIR", ""))
-    if not data_dir.is_absolute() or not data_dir.is_dir():
-        raise RuntimeError("Set COMMERCIAL_DATA_DIR to an existing absolute directory for patient data.")
-    if data_dir.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
-        raise RuntimeError("Keep COMMERCIAL_DATA_DIR outside the application repository.")
+        raise RuntimeError("The receptionist requires an HTTPS /voice URL and TWILIO_AUTH_TOKEN.")
+    root = Path(__file__).resolve().parents[1]
+    configured_dir = dotenv_values(root / "config" / ".env-common",
+                                   encoding="utf-8-sig").get("PATIENT_DATA_DIR")
+    if not configured_dir:
+        raise RuntimeError("Set PATIENT_DATA_DIR in config/.env-common.")
+    data_dir = (root / configured_dir).resolve()
+    if data_dir.is_relative_to(root) and not data_dir.is_relative_to(root / "EpicTherapist"):
+        raise RuntimeError("Use the Git-ignored EpicTherapist directory or a folder outside the repository.")
+    data_dir.mkdir(parents=True, exist_ok=True)
 
     origin = f"https://{webhook.netloc}"
     validator = RequestValidator(token)
@@ -57,13 +56,9 @@ def configure_patient_data_protection(app):
         app.logger.error("The receptionist could not process a request.")
         return "Request failed.", 500
 
-    return True
+    return data_dir
 
+def run_receptionist(app):
+    from waitress import serve
 
-def run_receptionist(app, commercial):
-    if commercial:
-        from waitress import serve
-
-        serve(app, host="127.0.0.1", port=5000, threads=1)
-    else:
-        app.run(host="0.0.0.0", port=5000)
+    serve(app, host="127.0.0.1", port=5000, threads=1)

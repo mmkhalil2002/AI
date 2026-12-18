@@ -86,7 +86,6 @@ import json
 import string          # for string.punctuation
 import calendar
 import re as _re       # use _re everywhere to avoid UnboundLocalError
-import openai
 import calendar as _calendar
 import dateparser as _dp
 import dateparser
@@ -106,13 +105,12 @@ from dateutil import parser as dtparser
 from dateutil.parser import isoparse
 from dateutil.tz import gettz
 from dateutil.tz import gettz as _gettz
-from appointment_sms import send_patient_text
-from caller_details import NAME_HINTS, clean_name, compact_birth_date_options, normalize_birth_date, repair_birth_date, valid_name
+from caller_details import BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, NAME_HINTS, clean_name, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
 from clinic_hours import ClinicHours
 from doctor_names import DOCTOR_LIST_HINTS, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors
 from receptionist_config import APP_DIR, load_environment, session_duration_minutes
 from voice_menu import spoken_menu_choice
-from voice_prompts import MENU_HINTS, receptionist_greeting, spoken_address
+from voice_prompts import MENU_HINTS, receptionist_services, spoken_address
 
 # Load .env from the current directory (or nearest parent)
 load_environment()
@@ -130,23 +128,21 @@ if __name__ == "__main__":
 
 
 from twilio.twiml.voice_response import VoiceResponse, Gather
-from twilio.twiml.messaging_response import MessagingResponse
-from twilio.rest import Client as TwilioClient
 from twilio.rest import Client
 from dateutil.parser import parse as _dtparse
 from string import punctuation as _PUNCT
 from datetime import datetime as _Datetime, timezone as _Tz
 
-from openai import OpenAI, APIConnectionError, AuthenticationError, RateLimitError, OpenAIError
 
 from flask import Flask, request, url_for
+from patient_database import configured_business_id, initialize_patient_database, link_customer, patient_connection
+from appointment_sms import send_appointment_text
 from patient_data_protection import configure_patient_data_protection, run_receptionist
 
 app = Flask(__name__)
-COMMERCIAL = configure_patient_data_protection(app)
+DB_FOLDER = configure_patient_data_protection(app)
 app.url_map.strict_slashes = False
 # Environment & API setup
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
 TWILIO_PHONE_NUMBER = os.getenv("TWILIO_NUMBER")
@@ -170,8 +166,6 @@ MAX_SILENCE_RETRIES = int(os.getenv("MAX_SILENCE_RETRIES", 3))
 
 MAX_GET_PHONE_RETRIES = int(os.getenv("MAX_GET_PHONE_RETRIES", 3))
 
-DB_FOLDER = os.environ["COMMERCIAL_DATA_DIR"] if COMMERCIAL else "appointment_data"
-DB_FILE   = os.path.join(DB_FOLDER, "customers.json")  # human-readable, not JSON
 # Global working config
 # 2) Read from env, with a safe default
 CLINIC_TZ = os.getenv("CLINIC_TZ", "America/Chicago")
@@ -180,44 +174,15 @@ CLINIC_NAME = os.getenv("CLINIC_NAME", "").strip() or "EPIC Therapist"
 CLINIC_HOURS = ClinicHours(CLINIC_TZ)
 
 
-USE_GPT = False
 DEBUG  = True
 
 # ---- Country switch (US by default; set to "EG" to favor Egypt) ----
 COUNTRY = os.getenv("COUNTRY", "US").upper()   # e.g., export COUNTRY=EG
 
 
-sms_client = TwilioClient(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
-if USE_GPT:
-    
-
-    class OpenAIClient:
-        def generate_text(self, prompt):
-            response = openai.ChatCompletion.create(
-                model="gpt-4",
-                messages=[{"role": "user", "content": prompt}]
-            )
-            return response.choices[0].message.content.strip()
-
-    client = OpenAIClient()
-    print("🔁 Using OpenAI client")
-
-else:
-   
-
-    client = sms_client
-    print("📞 Using Twilio client")
-
-## print debug
-
-
 def debug_print(msg: str) -> None:
-    """Your app already defines this; keep here for completeness if not imported."""
-    try:
-        if not COMMERCIAL:
-            print(msg)
-    except Exception:
-        pass
+    # Legacy debug messages can contain patient data.
+    return None
 
 
 
@@ -284,13 +249,13 @@ def make_gather(
             language=language,
             bargeIn=barge_in,
         )
-        g.say(gpt_speak(prompt) if rewrite_prompt else prompt, voice=VOICE)
+        g.say(fallback_response(prompt) if rewrite_prompt else prompt, voice=VOICE)
         return g
     except Exception as e:
         # Soft fallback: at least speak the prompt so the flow doesn't crash
         try:
             g = Gather(input=input, action=_action, method=method)
-            g.say(gpt_speak(prompt) if rewrite_prompt else prompt, voice=VOICE)
+            g.say(fallback_response(prompt) if rewrite_prompt else prompt, voice=VOICE)
             return g
         except Exception:
             debug_print(f"make_gather: failed to build Gather → {e}")
@@ -382,37 +347,12 @@ session_data = {}
 
 
 SCHEDULE_DB = Path(DB_FOLDER) / "appointments.sqlite3"
-if not COMMERCIAL and os.getenv("SCHEDULE_DB"):
-    SCHEDULE_DB = Path(os.environ["SCHEDULE_DB"])
+BUISNESS_ID = configured_business_id()
+initialize_patient_database(SCHEDULE_DB, BUISNESS_ID)
 
 
-@contextmanager
 def schedule_connection():
-    SCHEDULE_DB.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(SCHEDULE_DB, timeout=10)) as db, db:
-        db.row_factory = sqlite3.Row
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS appointments (
-                id TEXT PRIMARY KEY,
-                provider_id TEXT NOT NULL,
-                starts_at REAL NOT NULL,
-                ends_at REAL NOT NULL CHECK (ends_at > starts_at),
-                phone TEXT NOT NULL,
-                dob TEXT NOT NULL,
-                patient_name TEXT NOT NULL,
-                cancelled INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        db.execute("""
-            CREATE INDEX IF NOT EXISTS schedule_by_provider
-            ON appointments (provider_id, starts_at, ends_at) WHERE cancelled = 0
-        """)
-        db.execute("""
-            CREATE INDEX IF NOT EXISTS schedule_by_patient
-            ON appointments (provider_id, phone, dob, starts_at, id) WHERE cancelled = 0
-        """)
-        yield db
-
+    return patient_connection(SCHEDULE_DB, BUISNESS_ID)
 
 def utc_timestamp(value):
     stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -446,7 +386,6 @@ def save_booking(booking_id, provider_id, start_iso, end_iso, phone, dob, name, 
     start, end = utc_timestamp(start_iso), utc_timestamp(end_iso)
     with schedule_connection() as db:
         # Hold the write lock across the availability check and appointment changes.
-        db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM appointments WHERE id = ? AND cancelled = 0",
                       (booking_id,)).fetchone():
             return "already_booked"
@@ -458,11 +397,12 @@ def save_booking(booking_id, provider_id, start_iso, end_iso, phone, dob, name, 
             return "unavailable"
         if replacing and not cancel_booking(db, replacing, provider_id, phone, dob):
             return "original_missing"
+        customer_key = link_customer(db, phone, dob)
         db.execute("""
             INSERT INTO appointments
-                (id, provider_id, starts_at, ends_at, phone, dob, patient_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (booking_id, provider_id, start, end, phone_key(phone), dob, name))
+                (id, provider_id, starts_at, ends_at, phone, dob, patient_name, customer_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (booking_id, provider_id, start, end, phone_key(phone), dob, name, customer_key))
         return "booked"
 
 
@@ -728,143 +668,6 @@ def fallback_response(prompt):
     """
     return prompt
 
-def gpt_speak(prompt):
-    """
-    Tries to use GPT to answer a prompt. Falls back to rule-based logic on error or quota limits.
-    Caches responses to avoid duplicate API calls.
-    """
-    if COMMERCIAL:
-        return fallback_response(prompt)
-    print(f"📨 Prompt: {prompt}")
-    if USE_GPT == False:
-        return fallback_response (prompt)
-    else:
-        # Use cached response if available
-        if prompt in prompt_cache:
-            print("🔁 Returning cached GPT response.")
-            return prompt_cache[prompt]
-        """
-            Role	    Meaning
-            "system"	Sets up the assistant’s behavior, tone, and expertise (e.g., polite receptionist, helpful tutor).
-                Only one system message is typically needed.
-                You can use the following informal structure:
-                You are a [tone] [role] for a [domain]. Your job is to [main task]. Respond in a [language/style], and [behavior instruction or limitation].
-                    Part	                 Description	                         Example
-                    [tone]	                 Personality trait or attitude	        friendly, polite, professional
-                    [role]    	            What the assistant should act as	    AI assistant, receptionist, customer support agent
-                    [domain]	            The industry or context                 therapist clinic, restaurant, medical office
-                    [main task]     	    Main job or expected function	        help users book appointments, take orders
-                    [language/style]	    Language or tone of responses           Egyptian Araic, concise English, cheerful tone
-                    [behavior/limitation]	Optional — any constraint or control    don’t give medical advice, wait for confirmation
-           "user"    Represents input from the end user — the prompt/question you're asking.
-                      If you're building a voice bot (as you are), the "user" input is usually:
-                    request.values.get("SpeechResult", "")
-                    So you should assume it’s spoken language and keep the assistant ready for less formal wording, e.g.:
-                    "I want to talk to the doctor."
-                     "Book me a session at 5."
-                     "               I need help."
-
-            "assistant"	Represents a reply from the AI assistant — used to simulate ongoing dialogue or give memory context.
-        """
-        try:
-            # Send request to OpenAI ChatGPT API
-            response = client.chat.completions.create(
-                model="gpt-3.5-turbo",
-                messages=[
-                    {"role": "system", "content": "You are a helpful and friendly assistant for a therapy clinic."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7
-            )
-
-            # Extract and store response
-            message = response.choices[0].message.content.strip()
-            prompt_cache[prompt] = message
-            print(f"✅ GPT response: {message}")
-            return message
-
-        except Exception as e:
-            print(f"❌ GPT error: {e}")
-            print("↪️ Falling back to rule-based logic.")
-            return fallback_response(prompt)
-
-
-
-# Doctor/phone extraction
-"""
-    If you’d like ChatGPT to do the heavy lifting of fuzzy name extraction—for example
-    when the caller says a whole sentence (“I want to see Doctor Omar, please”)—you can dro the helper into the exact spot where you try to match the spoken name.
-
-    Below is the recommended place: inside your cancel_phone stage (or ask_doctor stage for booking).
-    The idea is:
-
-    Try fast exact matching with your loop (what you already do).
-
-    If no match, fall back to GPT extraction, then try the match again.
-    Robustness: Handles phrases like
-    “I’d like to cancel with Dr Ahmed next week.”
-    Your simple loop might fail because "dr ahmed" is embedded in a longer sentence; GPT neatly isolates “Dr Ahmed.”
-
-    Performance: You still keep the quick dictionary check first; GPT is only called if the easy path fails.
-"""
-
-
-# Initialize the OpenAI client (using the environment variable OPENAI_API_KEY)
-#client = OpenAI()
-
-
-
-def extract_doctor_name(speech_text):
-    """
-    Use ChatGPT (GPT-3.5) to extract the doctor's name from the caller's spoken input.
-
-    Parameters:
-        speech_text (str): The full transcribed sentence spoken by the user.
-
-    Returns:
-        str: The extracted doctor name as interpreted by the GPT model.
-             If GPT is unavailable or uncertain, return the original input as fallback.
-    """
-
-    if COMMERCIAL:
-        return speech_text
-    if not speech_text.strip():
-        return ""
-
-    # 🚀 Prompt engineering: Ask GPT to extract ONLY the name
-    prompt = (
-        f"From this sentence: \"{speech_text}\", extract only the doctor's name "
-        f"mentioned. Return only the name, without titles like Dr. or punctuation. "
-        f"If no name is mentioned, return an empty string."
-    )
-
-    try:
-        response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "You extract doctor names from user speech."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0
-        )
-
-        extracted = response.choices[0].message.content.strip()
-        print(f"✅ GPT extracted doctor name: {extracted}")
-        return extracted
-
-    except (APIConnectionError, AuthenticationError, RateLimitError, OpenAIError) as e:
-        print(f"⚠️ GPT fallback in extract_doctor_name: {type(e).__name__}: {e}")
-        return speech_text.strip()
-
-    except Exception as e:
-        print(f"⚠️ Unexpected error in extract_doctor_name: {e}")
-        return speech_text.strip()
-
-
-
-
-
-
 def extract_phone_number(speech_text: str) -> str:
     """
     Extracts a phone number from a transcribed voice input.
@@ -932,7 +735,7 @@ def _clean_ordinals(text: str) -> str:
 def parse_dob_input(speech_text: str, dtmf_digits: str):
     """
     Parse DOB from either:
-      - DTMF: MMDDYYYY (strictly 8 digits), OR
+      - DTMF: MMDDYY or MMDDYYYY, OR
       - Speech: e.g., "February 3rd, 1956", "Feb 3 1956", "2/3/1956".
 
     Returns:
@@ -940,7 +743,7 @@ def parse_dob_input(speech_text: str, dtmf_digits: str):
       - None on failure
 
     Behavior:
-      - Speech requires explicit 4-digit year (to avoid guessing).
+      - Speech accepts two- or four-digit years.
       - Strips ordinals ("1st","2nd","3rd","4th") and punctuation.
       - Uses US ordering (MDY) and English language.
 
@@ -960,25 +763,14 @@ def parse_dob_input(speech_text: str, dtmf_digits: str):
     # Import inside to avoid alias-name issues elsewhere in the file
     
 
-    # 1) Prefer DTMF if provided: MMDDYYYY
+    # Keypad entry supports two- and four-digit years.
     digits = "".join(ch for ch in (dtmf_digits or "") if ch.isdigit())
     if digits:
-        _dbg(f"parse_dob_input: 🔢 DTMF received → '{digits}'")
-        if len(digits) == 8:
-            try:
-                mm = int(digits[0:2])
-                dd = int(digits[2:4])
-                yyyy = int(digits[4:8])
-                # Basic sanity
-                if 1 <= mm <= 12 and 1 <= dd <= 31 and 1900 <= yyyy <= _dt.now().year:
-                    dob = _dt(yyyy, mm, dd)
-                    _dbg(f"parse_dob_input: ✅ DTMF parsed → {dob.strftime('%Y-%m-%d')}")
-                    return dob
-            except Exception as e:
-                _dbg(f"parse_dob_input: ❌ DTMF parse error → {e}")
-        else:
-            _dbg(f"parse_dob_input: ❌ DTMF length != 8 (got {len(digits)})")
-
+        options = keypad_birth_date_options(digits)
+        if len(options) != 1:
+            return None
+        candidate = options[0]
+        return _dt(candidate.year, candidate.month, candidate.day)
     # 2) Speech fallback
     raw = (speech_text or "").strip()
     if not raw:
@@ -1044,16 +836,13 @@ def make_gather_dob(prompt_text: str):
     DOB gather that delegates to the shared make_gather helper:
     - Reuses your standard 'can't hear you' behavior (silence re-prompt).
     - Adds month-name hints for better speech recognition.
-    - Prompt explains speech OR keypad entry (MMDDYYYY + #).
+    - Prompt explains speech OR keypad entry (MMDDYY or MMDDYYYY + #).
     NOTE: Assumes make_gather() is configured to accept speech + DTMF.
     """
     month_hints = "january,february,march,april,may,june,july,august,september,october,november,december"
     return make_gather(
         (
-            f"{prompt_text} "
-            "For example, say July third, nineteen fifty-six. You can also "
-            "or type two digits for month, two digits for day, and four digits for year, "
-            "then press pound."
+            f"{prompt_text} {BIRTH_DATE_PROMPT}"
         ),
         hints=month_hints, rewrite_prompt=False,
     )
@@ -1087,136 +876,6 @@ except NameError:  # minimal fallback so this module is self-contained
         print(*args, **kwargs)
 
 # ---------- Init ----------
-def init_db() -> None:
-    """
-    Ensure appointment_data folder exists and customers.json is a dict file.
-    Creates an empty {} if missing or invalid.
-
-    🆕 E.164-only migration (no legacy formatting):
-      - If a record already has a valid E.164 'phone_e164', re-key to (phone_e164|dob).
-      - If the existing key's left side is valid E.164, adopt it into 'phone_e164'.
-      - Ensure 'created_at' and 'last_seen_at' exist.
-      - Never derive from legacy 10-digit or trunked numbers; no digit munging.
-
-    This function deliberately avoids any non-E.164 normalization. Records without
-    a valid E.164 will be left as-is (preserved under their original keys).
-    """
-    os.makedirs(DB_FOLDER, exist_ok=True)
-    if not os.path.exists(DB_FILE):
-        with open(DB_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f, indent=2, ensure_ascii=False)
-        return
-
-    # Validate existing file is a JSON object; if not, reset to {}
-    try:
-        with open(DB_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            raise ValueError("customers.json must be a JSON object")
-    except Exception:
-        with open(DB_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f, indent=2, ensure_ascii=False)
-        return
-
-    # ---------- 🧰 migration (safe / idempotent; E.164-only) ----------
-    changed = False
-    migrated = 0
-    ensured_ts = 0
-    adopted_from_key = 0
-    skipped_non_e164 = 0
-
-    def _is_e164(s: str) -> bool:
-        """Strict E.164 check: '+' followed by 6..15 digits (no spaces)."""
-        s = (s or "").strip()
-        return bool(_re.fullmatch(r"\+\d{6,15}", s))
-
-    def _e164_or_empty(s: str) -> str:
-        s = (s or "").strip().replace(" ", "")
-        return s if _is_e164(s) else ""
-
-    try:
-        new_data: dict = {}
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-        for old_key, rec in data.items():
-            if not isinstance(rec, dict):
-                # Skip non-dict entries (preserve as-is)
-                new_data[old_key] = rec
-                continue
-
-            # Ensure timestamps
-            if not rec.get("created_at") or not rec.get("last_seen_at"):
-                rec.setdefault("created_at", now)
-                rec.setdefault("last_seen_at", now)
-                ensured_ts += 1
-                changed = True
-
-            # Normalize DOB field to a single line (do NOT parse)
-            rec["dob"] = _oneline(rec.get("dob", ""))
-
-            # Ensure phone_e164 ONLY if it is already E.164 or can be read as E.164 from the key
-            phone_e164 = _e164_or_empty(rec.get("phone_e164", ""))
-            if not phone_e164 and "|" in old_key:
-                # If the legacy key *already* uses E.164 on the left, adopt it
-                left = old_key.split("|", 1)[0].strip()
-                left_e164 = _e164_or_empty(left)
-                if left_e164:
-                    rec["phone_e164"] = left_e164
-                    phone_e164 = left_e164
-                    adopted_from_key += 1
-                    changed = True
-
-            # Decide final key:
-            #   - If we have valid E.164, re-key to (phone_e164|dob)
-            #   - Otherwise, keep the old key (no legacy conversion attempted)
-            final_key = old_key
-            if phone_e164:
-                try:
-                    final_key = _key(phone_e164, rec.get("dob", ""))
-                except Exception:
-                    final_key = old_key  # defensive
-
-            if final_key != old_key:
-                # Migrate if target key not occupied
-                if final_key not in new_data:
-                    new_data[final_key] = rec
-                    migrated += 1
-                    changed = True
-                else:
-                    # Collision: prefer existing; update its last_seen_at
-                    try:
-                        new_data[final_key]["last_seen_at"] = now
-                    except Exception:
-                        pass
-            else:
-                # Keep record under its original key
-                new_data[old_key] = rec
-                if not phone_e164:
-                    skipped_non_e164 += 1
-
-        if changed:
-            # Atomic write to avoid corruption
-            tmp = DB_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(new_data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, DB_FILE)
-
-        debug_print(
-            "init_db (E.164-only): "
-            f"migrated={migrated}, adopted_from_key={adopted_from_key}, "
-            f"ensured_ts={ensured_ts}, skipped_non_e164={skipped_non_e164}, changed={changed}"
-        )
-
-    except Exception as e:
-        # Migration errors should never take down the app; keep existing data
-        debug_print(f"init_db: ⚠️ migration skipped due to error: {e}")
-        # Do not rewrite file in this case; leave it as we loaded it.
-        return
-
-
-#   remove phone10 and make dependent on e146
-
-# ---------- Sanitizers / formatters ----------
 def _oneline(s: str) -> str:
     """Compact whitespace/newlines to a single line."""
     return _re.sub(r"\s+", " ", (s or "").strip())
@@ -1400,15 +1059,12 @@ def _extract_phone_dob(block_lines: List[str]) -> Tuple[Optional[str], Optional[
 # (Legacy helper removed)  _normalize_phone10 → ❌ gone (E.164 only now)
 
 def _load_customers() -> Dict[str, Dict[str, Any]]:
-    """Read the customers map from disk (already ensured by init_db)."""
-    try:
-        with open(DB_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            return data
-    except Exception as e:
-        debug_print(f"customers.json read error → {e}")
-    return {}
+    """Read customer records from the shared database."""
+    with schedule_connection() as db:
+        return {
+            row["customer_key"]: json.loads(row["details"])
+            for row in db.execute("SELECT customer_key, details FROM customers")
+        }
 
 def _key(phone_e164: str, dob_iso: str) -> str:
     """Stable map key: E.164 + DOB ISO."""
@@ -1424,7 +1080,7 @@ def customer_search(
     phone: str = None,     # ← backward-compatible alias (if some callers still pass phone=)
 ) -> bool:
     """
-    Return True if a customer (phone|dob) exists in customers.json, else False.
+    Return True if a customer (phone|dob) exists in the customers table, else False.
 
     Signature updated to match program-wide usage:
       - Primary param: phone_number
@@ -1444,8 +1100,6 @@ def customer_search(
         )
     except Exception:
         pass
-
-    init_db()
 
     # Prefer phone_number; fall back to phone alias
     raw = (phone_number if phone_number is not None else phone) or ""
@@ -1491,19 +1145,18 @@ def customer_search(
     # ---- lookup --------------------------------------------------------------
     data = _load_customers()
     key_e164 = _key(phone_e164, dob_iso)
-    exists = key_e164 in data
+    exists = isinstance(data.get(key_e164), dict) and not data[key_e164].get("appointment_only")
 
     debug_print(f"customer_search: phone_e164={phone_e164} dob_iso={dob_iso or '∅'} key={key_e164} → exists={exists}")
     return exists
 
-def _save_customers(data: Dict[str, Dict[str, Any]]) -> None:
-    """Write the customers map to disk in readable (pretty) form."""
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-
-
-
-#   update to remove legacy phone10
+def _save_customer(key: str, record: Dict[str, Any]) -> None:
+    with schedule_connection() as db:
+        db.execute(
+            """INSERT INTO customers (customer_key, details) VALUES (?, ?)
+            ON CONFLICT(customer_key) DO UPDATE SET details = excluded.details""",
+            (key, json.dumps(record, ensure_ascii=False)),
+        )
 
 def insert_customer(
     phone: str,
@@ -1517,7 +1170,7 @@ def insert_customer(
     cc_cvv: str,
 ) -> bool:
     """
-    Insert or update a customer in customers.json (single pretty JSON dict):
+    Insert or update a customer in the SQLite customers table:
       • If (phone|dob) exists: update 'last_seen_at' only; return False.
       • If new: create record with 'created_at' and 'last_seen_at'; return True.
     Never duplicates because the map key is unique.
@@ -1531,12 +1184,11 @@ def insert_customer(
         This is NOT recommended for production systems subject to PCI-DSS.
 
     DEPENDENCIES:
-      • Requires: init_db(), _load_customers(), _save_customers(), _key(),
+      • Requires: _load_customers(), _save_customer(), _key(),
                   _oneline(), normalize_phone_e164(), debug_print,
                   and global COUNTRY
     """
     # Ensure DB exists and is a JSON object
-    init_db()
 
     # --- normalize inputs ----------------------------------------------------
     # E.164 canonical phone (strict: must normalize)
@@ -1561,9 +1213,9 @@ def insert_customer(
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # --- existing customer: bump last_seen_at --------------------------------
-    if key in data:
+    if isinstance(data.get(key), dict) and not data[key].get("appointment_only"):
         data[key]["last_seen_at"] = now
-        _save_customers(data)
+        _save_customer(key, data[key])
         debug_print(f"insert_customer: ℹ️ exists; updated last_seen_at for {key}")
         return False
 
@@ -1590,7 +1242,7 @@ def insert_customer(
     }
 
     data[key] = rec
-    _save_customers(data)
+    _save_customer(key, data[key])
 
     # --- logging (UNMASKED per request) --------------------------------------
     debug_print(
@@ -1678,7 +1330,7 @@ def update_cc_info(
     default_country: str = COUNTRY,  # e.g., "US" or "EG"
 ) -> bool:
     """
-    Update the customer's CC fields in customers.json by (phone_e164|dob).
+    Update the customer's CC fields in SQLite by (phone_e164|dob).
 
     E.164 ONLY:
       - No legacy 10-digit fallback or migration here.
@@ -1696,7 +1348,6 @@ def update_cc_info(
 
     NOTE: Logs are UNMASKED per your request (not recommended for production).
     """
-    init_db()
     dob_iso = (dob or "").strip()
 
     # --- Normalize to E.164 (primary & only) ---
@@ -1753,7 +1404,7 @@ def update_cc_info(
         rec["cc_cvv"] = _oneline(cc_cvv)
 
     rec["last_seen_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    _save_customers(data)
+    _save_customer(key, data[key])
 
     debug_print(
         "update_cc_info: ✅ updated\n"
@@ -1776,77 +1427,6 @@ def update_cc_info(
 # ------------------------
 # ➕ Add appointment
 # ------------------------
-@app.route("/sms", methods=["POST"])
-def sms_reply():
-    """
-    This function handles incoming SMS messages from Twilio.
-    It stores each message in a file named after the sender's phone number
-    and replies with a polite message using GPT-based phrasing.
-    """
-
-    # 📩 Step 1: Extract the message content and sender's phone number
-    incoming_msg = request.form.get("Body")        # SMS text content
-    from_number = request.form.get("From")         # Phone number (e.g., +12025550123)
-
-
-    # 📂 Step 2: Prepare the file path using the sender's phone number
-    sms_dir = "sms"
-    os.makedirs(sms_dir, exist_ok=True)            # Ensure the directory exists
-
-    # Create a safe filename by stripping '+' and non-digit characters
-    safe_number = ''.join(c for c in from_number if c.isdigit())
-    filepath = os.path.join(sms_dir, f"{safe_number}.txt")
-
-    # 🕓 Step 3: Append the message to the sender's file with a timestamp
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open(filepath, "a", encoding="utf-8") as f:
-        f.write(f"[{timestamp}] {incoming_msg}\n")
-
-    # 🤖 Step 4: Generate a polite reply using GPT-powered phrasing
-    reply_message = gpt_speak("Thanks for your message! We’ll get back to you shortly.")
-
-    # 📤 Step 5: Send the reply back to Twilio as an SMS
-    resp = MessagingResponse()
-    resp.message(reply_message)
-
-    return str(resp)
-
-
-@app.route("/transcription", methods=["POST"])
-def transcription():
-        # Import the Twilio client to send SMS messages via Twilio's REST API
-    
-
-        # Initialize the Twilio client with your Account SID and Auth Token,
-        # which are stored securely in environment variables
-        client = Client(
-            os.getenv("TWILIO_ACCOUNT_SID"),  # Your Twilio Account SID
-            os.getenv("TWILIO_AUTH_TOKEN")    # Your Twilio Auth Token
-        )
-
-        # Extract the transcribed text from the POST request sent by Twilio after voicemail transcription
-        # If the transcription failed or isn't present, it will default to an empty string
-        text = request.values.get("TranscriptionText", "")
-
-        # Extract the URL of the voicemail audio file
-        # Twilio provides the base URL without the ".mp3" extension, so we append it manually
-        url = request.values.get("RecordingUrl", "") + ".mp3"
-
-        # Loop over all admin phone numbers (e.g., clinic staff or receptionists)
-        # and send each of them a text message with the transcription and audio link
-        for admin in admin_numbers:
-            client.messages.create(
-                to=admin,                     # Recipient's phone number (an admin)
-                from_=TWILIO_PHONE_NUMBER,         # Your Twilio phone number used to send the SMS
-                body=f"Voicemail:\n{text}\nAudio: {url}"  # Message body with both transcription and link to audio
-            )
-
-        # Return an empty HTTP response with status code 204 (No Content),
-        # indicating that the webhook was successfully handled but there's no response content needed
-        return "", 204
-
-
-# 🔧 Helper function to normalize and clean names
 def normalize(text):
     """
     Lowercase, remove punctuation, and trim extra spaces from text.
@@ -1891,63 +1471,78 @@ def voice():
     stage = session_data.get(call_sid, {}).get("stage", "intro")
     if stage in {"collect_dob", "cancel_appt_get_dob"}:
         session = session_data[call_sid]
+        answer = speech_result.strip().casefold().rstrip(".!?")
         pending = session.get("pending_birth_date")
-        answer = speech_result.strip().lower().rstrip(".!")
-        options = session.pop("birth_date_options", ())
+        options = session.get("birth_date_options", ())
+        selected = None
+
         if options:
-            selected = None
+            spoken_choice = answer.removeprefix("option ").removeprefix("number ")
+            choice = dtmf_digits or {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}.get(spoken_choice, spoken_choice)
             for index, option in enumerate(options, 1):
-                if dtmf_digits == str(index) or (not dtmf_digits and answer == option.strftime("%B").lower()):
+                if choice in {str(index), f"option {index}"}:
                     selected = option
                     break
-            if selected:
-                speech_result = selected.strftime("%m/%d/%Y")
-                dtmf_digits = ""
-            elif not speech_result or not any(char.isdecimal() for char in speech_result):
-                if len(dtmf_digits) != 8:
-                    resp.append(make_gather_dob("Let's try the full date again. What's your date of birth?"))
+            if not selected and not dtmf_digits:
+                matching_months = [option for option in options if answer == option.strftime("%B").lower()]
+                if len(matching_months) == 1:
+                    selected = matching_months[0]
+            if selected is None:
+                tries = session.get("birth_date_confirm_tries", 0) + 1
+                session["birth_date_confirm_tries"] = tries
+                if tries >= 3 or answer in {"no", "neither", "incorrect"}:
+                    session.pop("birth_date_options", None)
+                    session.pop("birth_date_confirm_tries", None)
+                    resp.append(make_gather_dob("Let's try the full date again."))
                     resp.redirect("/voice")
                     return str(resp)
-        if pending and (dtmf_digits == "1" or (not dtmf_digits and answer in {"yes", "correct"})):
-            speech_result = session.pop("pending_birth_date").strftime("%m/%d/%Y")
-            session.pop("birth_date_confirm_tries", None)
-            dtmf_digits = ""
-        else:
-            if pending:
+        elif pending:
+            if dtmf_digits == "1" or (not dtmf_digits and answer in {"yes", "correct", "yes that is correct", "yes that's correct", "that is correct", "that's right"}):
+                selected = pending
+            else:
                 tries = session.get("birth_date_confirm_tries", 0) + 1
                 session["birth_date_confirm_tries"] = tries
                 if tries >= 3 or dtmf_digits == "2" or answer in {"no", "incorrect"}:
                     session.pop("pending_birth_date", None)
                     session.pop("birth_date_confirm_tries", None)
-                    resp.append(make_gather_dob("Let's try that again. What's your date of birth?"))
+                    resp.append(make_gather_dob("Let's try that again."))
                     resp.redirect("/voice")
                     return str(resp)
-            elif not dtmf_digits:
-                options = compact_birth_date_options(speech_result)
-                if len(options) == 2:
-                    first, second = options
-                    session["birth_date_options"] = options
-                    resp.append(make_gather(
-                        f"Did you mean {first:%B} {first.day}, {first.year}, or "
-                        f"{second:%B} {second.day}, {second.year}? "
-                        f"Say {first:%B} or press 1. Say {second:%B} or press 2.",
-                        hints=f"{first:%B},{second:%B}", num_digits=1, rewrite_prompt=False,
-                    ))
-                    resp.redirect("/voice")
-                    return str(resp)
-                pending = options[0] if options else repair_birth_date(speech_result)
-                if pending:
-                    session["pending_birth_date"] = pending
-            if pending:
-                spoken_date = f"{pending:%B} {pending.day}, {pending.year}"
-                resp.append(make_gather(
-                    f"I heard {spoken_date}. Is that right? Say yes or press 1. Say no or press 2.",
-                    hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False,
-                ))
-                resp.redirect("/voice")
-                return str(resp)
+        else:
+            raw = dtmf_digits or speech_result
+            options = keypad_birth_date_options(raw) if dtmf_digits else spoken_birth_date_options(raw)
+            if len(options) > 1:
+                session["birth_date_options"] = options
+            elif options:
+                pending = options[0]
+                session["pending_birth_date"] = pending
+                options = ()
 
-
+        if selected:
+            speech_result = selected.strftime("%m/%d/%Y")
+            dtmf_digits = ""
+            session.pop("pending_birth_date", None)
+            session.pop("birth_date_options", None)
+            session.pop("birth_date_confirm_tries", None)
+        elif options:
+            choices = " ".join(
+                f"For {option:%B} {option.day}, {option.year}, press {index}."
+                for index, option in enumerate(options, 1)
+            )
+            resp.append(make_gather(
+                f"Which date is correct? {choices} You can also say the option number.",
+                hints="one,two,three,four,five," + ",".join(option.strftime("%B") for option in options),
+                num_digits=1, rewrite_prompt=False,
+            ))
+            resp.redirect("/voice")
+            return str(resp)
+        elif pending:
+            resp.append(make_gather(
+                f"I heard {pending:%B} {pending.day}, {pending.year}. Is that right? Say yes or press 1. Say no or press 2.",
+                hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False,
+            ))
+            resp.redirect("/voice")
+            return str(resp)
 
 
     # ----------------------------------------------------------------------
@@ -1968,7 +1563,7 @@ def voice():
             hints = "zero one two three four five six seven eight nine double triple"
             return ("Please say or enter your ten digit phone number including area code.", hints)
         if st == "collect_dob":
-            return ("Please say your birth date, for example 'July third 1990'. Or type 2 digits for Month 2 digits for Day 4 digits for year then press pound.", hints)
+            return (BIRTH_DATE_PROMPT, hints)
         if st == "ask_time_date":
             return ("Please say the appointment time, for example, 'August 15th at 5 AM'.", hints)
         if st == "collect_first_name":
@@ -1987,7 +1582,7 @@ def voice():
         if st in ("cancel_appt_by_time_date", "cancel_appt_by_date_time"):
             return ("Please say the date and time of the appointment you want to cancel, for example, 'July third at nine AM'.", hints)
         if st == "cancel_appt_get_dob":
-            return ("Please say your birth date, for example 'July third nineteen fifty six'. Or type 2 digits for month 2 digits for day and 4 digis for year then press pound.", hints)
+            return (BIRTH_DATE_PROMPT, hints)
         if st == "voicemail":
             return ("Please leave your name, phone number, and message after the beep.", hints)
 
@@ -2026,16 +1621,13 @@ def voice():
         resp.redirect("/voice")
         return resp
 
-    def listen_for_short_reply(prompt, hints, *, play_before_listening=False):
+    def listen_for_short_reply(prompt, hints):
         gather = Gather(
             input="speech dtmf", action="/voice", method="POST",
             timeout=5, speechTimeout=2, numDigits=1, hints=hints, bargeIn=True,
             actionOnEmptyResult=True,
         )
-        if play_before_listening:
-            resp.say(prompt, voice=VOICE)
-        else:
-            gather.say(prompt, voice=VOICE)
+        gather.say(prompt, voice=VOICE)
         resp.append(gather)
         return str(resp)
 
@@ -2046,29 +1638,25 @@ def voice():
         doctor_names = [doctor_map[doctor_id] for doctor_id in doctor_ids]
         name_type = distinguishing_name(doctor_names) if candidates else "name"
         gather = Gather(
-            input="speech dtmf" if list_request else "speech",
-            numDigits=1 if list_request else None,
+            input="speech dtmf",
+            numDigits=1,
             action="/voice", method="POST", actionOnEmptyResult=True,
             timeout=PAUSE_BETWEEN_DIGITS if cancellation else 8,
             speechTimeout=SPEECH_INPUT_DURATION if cancellation else 2,
             hints=f"{DOCTOR_LIST_HINTS}, {doctor_name_hints(doctor_names)}", bargeIn=True,
         )
-        prompt = f"{preface} Say your doctor's {name_type}, or say 'list'.".strip()
-        if list_request:
-            start = session.get("doctor_list_offset", 0) if list_request == "more" else 0
-            end = start + 2
-            page = doctor_names[start:end]
-            session["doctor_key_choices"] = dict(zip(("1", "2"), doctor_ids[start:end]))
-            session["doctor_list_offset"] = min(end, len(doctor_names))
-            listing = " ".join(f"For {name}, press {key}." for key, name in enumerate(page, 1))
-            if not listing:
-                listing = "There are no more doctors."
-            instruction = f"Say your doctor's {name_type}"
-            if end < len(doctor_names):
-                instruction += ", or say 'more'"
-            prompt = f"{preface} {listing} {instruction}.".strip()
-        else:
-            session.pop("doctor_key_choices", None)
+        start = session.get("doctor_list_offset", 0) if list_request == "more" else 0
+        if start >= len(doctor_ids):
+            start = max(0, ((len(doctor_ids) - 1) // 9) * 9)
+        end = min(start + 9, len(doctor_ids))
+        page = doctor_ids[start:end]
+        session["doctor_key_choices"] = {str(key): doctor_id for key, doctor_id in enumerate(page, 1)}
+        session["doctor_list_offset"] = end
+        listing = " ".join(f"For {doctor_map[doctor_id]}, press {key}." for key, doctor_id in session["doctor_key_choices"].items())
+        instruction = f"Say your doctor's {name_type}, or press their number."
+        if end < len(doctor_ids):
+            instruction += " Say 'more' for more doctors."
+        prompt = f"{preface} {instruction} {listing}".strip()
         gather.say(prompt, voice=VOICE)
         resp.append(gather)
         return str(resp)
@@ -2124,7 +1712,7 @@ def voice():
             debug_print(f"voice(): 🔇 silence detected at stage='{stage}' (tries={tries})")
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2162,9 +1750,8 @@ def voice():
         # Save the current session state as moving to the next stage ("intent")
         session_data[call_sid] = {"stage": "intent"}
 
-        billing_help = "For billing or card updates, please contact our front desk." if COMMERCIAL else "I can also help you update your card on file."
-        prompt = receptionist_greeting(CLINIC_NAME, billing_help)
-        return listen_for_short_reply(prompt, MENU_HINTS, play_before_listening=True)
+        resp.say(f"Thank you for calling {CLINIC_NAME}.", voice=VOICE)
+        return listen_for_short_reply(receptionist_services(), MENU_HINTS)
 
 
     elif stage == "intent":
@@ -2193,7 +1780,6 @@ def voice():
             # Map choices to flows
             if choice == "1":
                 # ✅ Booking
-                print("📅 DTMF=1 → booking")
                 session_data.setdefault(call_sid, {})
                 session_data[call_sid].update({
                     "stage": "booking",
@@ -2206,7 +1792,6 @@ def voice():
 
             if choice == "2":
                 # ✅ Cancellation
-                print("❌ DTMF=2 → cancel flow")
                 session_data[call_sid] = {
                     "stage": "cancel_appointment",
                     "cancel": {},
@@ -2217,7 +1802,6 @@ def voice():
 
             if choice == "3":
                 # Reschedule after the caller selects the original appointment.
-                print("Reschedule selected")
                 session_data[call_sid] = {
                     "stage": "cancel_appointment",
                     "cancel": {},
@@ -2228,47 +1812,20 @@ def voice():
                 return ask_for_doctor("Sure, let's find the appointment you want to reschedule.", cancellation=True)
 
             if choice == "4":
-                if COMMERCIAL:
-                    return listen_for_short_reply("Please contact our front desk for billing or card updates. How else can I help?", MENU_HINTS)
-                # ✅ Update CC
-                print("💳 DTMF=4 → update CC flow")
-                session_data.setdefault(call_sid, {})
-                session_data[call_sid].update({
-                    "stage": "update_cc",
-                    "cc_update": {"active": True},
-                    "retry_booking": 0
-                })
-                try:
-                    resp.redirect(url_for("voice"))
-                except Exception:
-                    resp.redirect("/voice")
-                return str(resp)
+                return listen_for_short_reply("Please contact our front desk for billing or card updates. How else can I help?", MENU_HINTS)
 
             if choice == "5":
                 # ✅ Voicemail
-                if COMMERCIAL:
-                    resp.say("Please contact our front desk to leave a message.", voice=VOICE)
-                    resp.hangup()
-                    session_data.pop(call_sid, None)
-                    return str(resp)
-                print("📩 DTMF=5 → voicemail")
-                session_data.setdefault(call_sid, {})
-                session_data[call_sid]["stage"] = "voicemail"
-                resp.say(gpt_speak("Please leave your name, phone number, and message after the beep."), VOICE)
-                resp.record(
-                    max_length=MAX_RECORD_TIME,
-                    action="/voice",
-                    transcribe=True,
-                    transcribe_callback="/transcription"
-                )
+                resp.say("Please contact our front desk to leave a message.", voice=VOICE)
+                resp.hangup()
+                session_data.pop(call_sid, None)
                 return str(resp)
 
         if not choice:
             return retry_short_reply(
                 "retry_intent",
                 lambda: listen_for_short_reply(
-                    "Sorry, I didn't catch that. Please tell me how I can help. "
-                    "For example, you can say, I'd like to reschedule my appointment.",
+                    "Sorry, I didn't catch that. " + receptionist_services(),
                     MENU_HINTS,
                 ),
             )
@@ -2360,7 +1917,7 @@ def voice():
             prompt = (
                 "Before we update your card, please say or enter your phone number, including country code."
                 if not phone_to_use else
-                "Before we update your card, please say your birth date, or enter 2 digits for month 2 digits for day and 4 digits for year then press pound."
+                "Before we update your card, please say your birth date, or enter two digits for month, two for day, and two or four for year, then press pound."
             )
             resp.append(make_gather(prompt, hints="zero one two three four five six seven eight nine"))
             return str(resp)
@@ -2388,7 +1945,7 @@ def voice():
 
         # Tell the caller and return to the main menu
         resp.say(
-            gpt_speak(
+            fallback_response(
                 "Thanks. Your card details were updated."
                 if ok else
                 "Sorry, I couldn't save your card details right now. Please try again later."
@@ -2505,7 +2062,7 @@ def voice():
             debug_print(f"collect_phone: 🤐 no input heard (tries={tries})")
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2596,7 +2153,7 @@ def voice():
             debug_print(f"collect_phone: ❌ invalid local phone for country={country} (digits='{raw_digits}') retry={r}")
 
             if r >= 3:
-                resp.say(gpt_speak("Sorry, I couldn't capture your phone number. Please call again later."), VOICE)
+                resp.say(fallback_response("Sorry, I couldn't capture your phone number. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2634,7 +2191,7 @@ def voice():
 
         # Default: ask DOB (short, clear)
         session_data[call_sid]["stage"] = "collect_dob"
-        gather = make_gather_dob("Thanks. What's your date of birth? Say the month, day, and year.")
+        gather = make_gather_dob("Thanks.")
         resp.append(gather)
         return str(resp)
 
@@ -2647,12 +2204,12 @@ def voice():
     # ----------------------------------------------------------------------
     # 🎂 Stage: collect_dob
     # Purpose:
-    #   - Accept DOB via speech (e.g., “July third 1956”) or keypad (two-digit month, two-digit day, four-digit year + #).
+    #   - Accept DOB via speech or keypad with two- or four-digit years.
     #   - Parse and validate reasonable date range.
     #   - Store DOB as ISO (YYYY-MM-DD) in session.
     #   - On failure, re-prompt (briefly) asking for the FULL birth date again.
     # Integration points:
-    #   - Uses: make_gather(), gpt_speak(), session_data, call_sid, request, url_for
+    #   - Uses: make_gather(), fallback_response(), session_data, call_sid, request, url_for
     #   - Uses global imports: _re, _dtparse, datetime/date from python-dateutil & stdlib
     #   - Next stage: ask_time_date (after successful DOB store)
     # 🆕 Silent mode:
@@ -2665,17 +2222,9 @@ def voice():
         debug_print("collect_dob: 📍 Stage entered")
 
         # Short, clear prompts (no “MMDDYYYY” wording anywhere)
-        PROMPT_DOB_SHORT = (
-            "Say your birth date, for example, 'July 3 1956'. "
-            "Or enter two digits for month, two for day, and four for year, then press #. Example: 07 03 1956#."
-        )
-        PROMPT_REPEAT_FULL = (
-            "I didn’t catch your full birth date. Please say the complete date, for example, 'July 3 1956'. "
-            "You can also enter two digits for month, two for day, and four for year, then press #. Example: 07 03 1956#."
-        )
-        PROMPT_FINAL_DTMF = (
-            "Please enter two digits for month, two for day, and four for year, then press #. Example: 07 03 1956#."
-        )
+        PROMPT_DOB_SHORT = BIRTH_DATE_PROMPT
+        PROMPT_REPEAT_FULL = "I didn't catch your full birth date. " + BIRTH_DATE_PROMPT
+        PROMPT_FINAL_DTMF = BIRTH_DATE_KEYPAD_PROMPT
 
         # Ensure session buckets exist
         session_data.setdefault(call_sid, {})
@@ -2694,7 +2243,7 @@ def voice():
             debug_print(f"collect_dob: 🤐 no input; silence retries={tries}")
 
             if tries >= 3:
-                resp.say(gpt_speak("Sorry, I couldn’t get your birth date. Please call again later."), VOICE)
+                resp.say(fallback_response("Sorry, I couldn’t get your birth date. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2713,20 +2262,12 @@ def voice():
 
         # -----------------------------------------------------
         # 1) KEYPAD path (preferred if provided)
-        #    Accepts "07 03 1956#", "07031956#", "07-03-1956#", etc.
+        #    Accepts six or eight digits followed by pound.
         # -----------------------------------------------------
         dob_date = None
         if dtmf_digits:
-            d = _re.sub(r"\D", "", dtmf_digits)  # keep only digits
-            if len(d) == 8:
-                try:
-                    mm = int(d[0:2]); dd = int(d[2:4]); yyyy = int(d[4:8])
-                    dob_date = date(yyyy, mm, dd)
-                except Exception:
-                    dob_date = None
-            else:
-                dob_date = None
-
+            parsed = parse_dob_input("", dtmf_digits)
+            dob_date = parsed.date() if parsed else None
             if dob_date is None:
                 # Invalid keypad DOB → ask for the FULL birth date again.
                 r = session_data[call_sid].get("retry_dob", 0) + 1
@@ -2852,7 +2393,7 @@ def voice():
             session_data[call_sid]["silence_time"] = tries
             debug_print(f"ask_time_date: 🤐 silence (tries={tries})")
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2969,7 +2510,7 @@ def voice():
             else:                       prompt = PROMPT_NEED_TIME
             session_data[call_sid]["retry_time"] = session_data[call_sid].get("retry_time", 0) + 1
             if session_data[call_sid]["retry_time"] >= 3:
-                resp.say(gpt_speak("Sorry, I still couldn't understand the date and time. Please try again later."), VOICE)
+                resp.say(fallback_response("Sorry, I still couldn't understand the date and time. Please try again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -2987,7 +2528,7 @@ def voice():
             debug_print(f"ask_time_date: ❌ build slot failed → {e}")
             session_data[call_sid]["retry_time"] = session_data[call_sid].get("retry_time", 0) + 1
             if session_data[call_sid]["retry_time"] >= 3:
-                resp.say(gpt_speak("Sorry, I couldn’t understand the time you mentioned. Please try again later."), VOICE)
+                resp.say(fallback_response("Sorry, I couldn’t understand the time you mentioned. Please try again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3066,7 +2607,7 @@ def voice():
                 prompt = "Please say your 10-digit phone number."
             else:
                 session_data[call_sid]["stage"] = "collect_dob"
-                prompt = "Please say your date of birth, for example, 'July third 1990'."
+                prompt = BIRTH_DATE_PROMPT
             resp.append(make_gather(prompt))
             resp.redirect("/voice")
             return str(resp)
@@ -3107,7 +2648,7 @@ def voice():
             session_data[call_sid]["silence_first_name"] = tries
             debug_print(f"collect_first_name: 🤐 silence; tries={tries}")
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3133,7 +2674,7 @@ def voice():
             session_data[call_sid]["retry_first_name"] = r
             debug_print(f"collect_first_name: ❌ invalid first name '{first_name}' retry={r}")
             if r >= 3:
-                resp.say(gpt_speak("Sorry, I couldn’t capture your first name. Please call again later."), VOICE)
+                resp.say(fallback_response("Sorry, I couldn’t capture your first name. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3212,7 +2753,7 @@ def voice():
             _dbg("collect_last_name.silence", tries=tries)
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 _dbg("collect_last_name.hangup_silence_limit")
@@ -3245,7 +2786,7 @@ def voice():
             _dbg("collect_last_name.invalid", cleaned=cleaned, retry=r)
 
             if r >= 3:
-                resp.say(gpt_speak("Sorry, I couldn’t capture your last name. Please call again later."), VOICE)
+                resp.say(fallback_response("Sorry, I couldn’t capture your last name. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 _dbg("collect_last_name.hangup_invalid_limit")
@@ -3306,7 +2847,7 @@ def voice():
             session_data[call_sid]["silence_address"] = tries
             debug_print(f"collect_address: 🤐 silence; tries={tries}")
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3490,7 +3031,7 @@ def voice():
             debug_print(f"collect_cc: 🤐 silence on step {cc_step}; tries={tries}")
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3729,7 +3270,7 @@ def voice():
             debug_print(f"book_appt_confirm: 🤐 silence detected (tries={silent_tries})")
 
             if silent_tries >= 3:
-                resp.say(gpt_speak("I'm still not hearing anything. Let's try again later."), VOICE)
+                resp.say(fallback_response("I'm still not hearing anything. Let's try again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3770,7 +3311,7 @@ def voice():
         appointment_end   = appt.get("end")
         if not appointment_start:
             debug_print("book_appt_confirm: ❌ missing appointment_start")
-            resp.say(gpt_speak("Appointment time is missing. Goodbye!"), VOICE)
+            resp.say(fallback_response("Appointment time is missing. Goodbye!"), VOICE)
             resp.hangup()
             return str(resp)
 
@@ -3790,7 +3331,7 @@ def voice():
                 formatted_time = dt_local.strftime("%A, %B %d at %I:%M %p").replace(" 0", " ")
         except Exception as e:
             debug_print(f"book_appt_confirm: time format error → {e}")
-            resp.say(gpt_speak("Sorry, we couldn't confirm the appointment time."), VOICE)
+            resp.say(fallback_response("Sorry, we couldn't confirm the appointment time."), VOICE)
             resp.hangup()
             return str(resp)
 
@@ -3801,7 +3342,7 @@ def voice():
                 appointment_end = end_dt.astimezone(_pytz.UTC).isoformat()
             except Exception as e:
                 debug_print(f"book_appt_confirm: ❌ failed computing end time → {e}")
-                resp.say(gpt_speak("Sorry, we couldn't confirm the appointment time."), VOICE)
+                resp.say(fallback_response("Sorry, we couldn't confirm the appointment time."), VOICE)
                 resp.hangup()
                 return str(resp)
 
@@ -3839,7 +3380,7 @@ def voice():
         if not customer_dob:
             session_data[call_sid]["stage"] = "collect_dob"
             resp.append(make_gather(
-                "Before we confirm, please say your date of birth, for example, 'July 3 1990'."
+                "Before we confirm, " + BIRTH_DATE_PROMPT
             ))
             return str(resp)
 
@@ -3875,7 +3416,6 @@ def voice():
 
         # ---- Upsert customer (best-effort) ----
         try:
-            init_db()
             insert_customer(
                 phone=phone_e164, dob=customer_dob,
                 first_name=first_name, last_name=last_name, address=customer_address,
@@ -3889,18 +3429,13 @@ def voice():
 
         # ---- Voice confirmation + SMS ----
         action = "rescheduled" if replacement_id else "booked"
+        if result == "booked":
+            send_appointment_text(phone_e164, action, app.logger)
         msg = f"Your appointment with {doctor_name} has been {action}"
         if formatted_time: msg += f" on {formatted_time}"
         msg += ". We look forward to seeing you. Goodbye!"
-        resp.say(gpt_speak(msg), VOICE)
+        resp.say(fallback_response(msg), VOICE)
 
-        if result == "booked":
-            when = spoken_appointment_time(utc_timestamp(appointment_start))
-            send_patient_text(
-                sms_client, TWILIO_PHONE_NUMBER, phone_e164,
-                f"Epic Therapist Clinic: Your appointment with {doctor_name} has been {action} "
-                f"for {when}.", app.logger,
-            )
 
         resp.hangup()
         session_data.pop(call_sid, None)
@@ -3970,7 +3505,7 @@ def voice():
             debug_print(f"cancel_appointment: 🤐 No input detected (silence count={tries})")
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -3980,13 +3515,6 @@ def voice():
 
         session_data[call_sid].pop("silence_cancel_doc", None)
         matches = doctor_matches(selected_text)
-        if not matches and not session_data[call_sid].get("doctor_candidates"):
-            try:
-                extracted_name = extract_doctor_name(selected_text)
-                if extracted_name:
-                    matches = doctor_matches(extracted_name)
-            except Exception as exc:
-                debug_print(f"cancel_appointment: doctor name fallback failed: {exc}")
         if len(matches) > 1:
             session_data[call_sid]["doctor_candidates"] = matches
             session_data[call_sid].pop("doctor_list_offset", None)
@@ -4001,7 +3529,7 @@ def voice():
             max_retries = globals().get("MAX_NUMBER_DR_RETRY", 3)
 
             if retries >= max_retries:
-                resp.say(gpt_speak(
+                resp.say(fallback_response(
                     "I'm sorry, I still couldn't match that name with any doctor in our clinic. Please try again later. Goodbye."
                 ), VOICE)
                 resp.hangup()
@@ -4063,7 +3591,7 @@ def voice():
             debug_print(f"cancel_appt_get_phone_number: 🤐 silence count={tries}")
 
             if tries >= 3:
-                resp.say(gpt_speak("I’m still not hearing anything. Please call again later."), VOICE)
+                resp.say(fallback_response("I’m still not hearing anything. Please call again later."), VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
@@ -4165,8 +3693,7 @@ def voice():
         session_data[call_sid]["stage"] = "cancel_appt_get_dob"
 
         resp.append(make_gather(
-            "Thanks. Now, please tell me your date of birth to verify your identity. "
-            "For example, say July third 1990, or type it as 07031990 then press pound."
+            "Thanks. " + BIRTH_DATE_PROMPT
         ))
         resp.redirect("/voice")
         return str(resp)
@@ -4184,10 +3711,7 @@ def voice():
         session_data.setdefault(call_sid, {}).setdefault("customer", {})
         session_data[call_sid].setdefault("cancel", {})
 
-        DOB_PROMPT = (
-            "Please say your birth date, for example July third nineteen fifty six, "
-            "or type 2 digits for month 2 digits for day and 4 digits for year, then press pound."
-        )
+        DOB_PROMPT = BIRTH_DATE_PROMPT
 
         # --- Inputs ---
         speech_text = (speech_result or "").strip()
@@ -4271,16 +3795,11 @@ def voice():
 
                 with schedule_connection() as db:
                     cancelled = cancel_booking(db, candidate["id"], provider_id, phone, dob)
+                if cancelled:
+                    send_appointment_text(phone, "cancelled", app.logger)
                 when = spoken_appointment_time(candidate["starts_at"])
                 message = (f"Your appointment on {when} has been cancelled." if cancelled
                            else "That appointment is no longer available to cancel.")
-                if cancelled:
-                    doctor_name = doctor_map.get(provider_id, "your doctor")
-                    send_patient_text(
-                        sms_client, TWILIO_PHONE_NUMBER, phone,
-                        f"Epic Therapist Clinic: Your appointment with {doctor_name} on {when} "
-                        "has been cancelled.", app.logger,
-                    )
                 resp.say(message, VOICE)
                 resp.hangup()
                 session_data.pop(call_sid, None)
@@ -4316,4 +3835,4 @@ def voice():
 if __name__ == "__main__":
     with schedule_connection():
         pass
-    run_receptionist(app, COMMERCIAL)
+    run_receptionist(app)

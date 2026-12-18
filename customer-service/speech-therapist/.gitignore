@@ -5,3 +5,4 @@
 /config/.env-config
 /error/*.log
 /.runtime/
+/EpicTherapist/

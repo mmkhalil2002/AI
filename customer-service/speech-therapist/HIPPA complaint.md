@@ -8,18 +8,9 @@ You identified names, birth dates, addresses, and doctors’ names as the inform
 
 The code can also receive caller phone numbers and speech from Twilio and process voicemail when that flow is enabled. Verify which features run in production and what the app or its vendors retain. For each patient field, document why it is needed and remove collection that the scheduling workflow can do without.
 
-## Development and commercial modes
+## One protected server configuration
 
-Use an explicit `APP_MODE` setting with two values. The mode should show at startup without exposing configuration secrets.
-
-| | Development (`APP_MODE=development`) | Commercial (`APP_MODE=commercial`) |
-| --- | --- | --- |
-| Calls and data | Use synthetic patient records and a separate test number, if live call testing is needed. | Route the clinic’s phone number to the approved production webhook. Use only the patient fields needed for booking and verification. |
-| Accounts and storage | Use test credentials and separate local data, logs, and backups. Stub outbound messages by default. | Use dedicated credentials, approved vendor accounts, encrypted storage, and restricted staff access. |
-| Logging | Allow extra diagnostics with synthetic data. Keep credentials out of all logs. | Log operational events and security audit events. Keep speech transcripts, patient identifiers, and keypad input out of application logs. |
-| Startup | Bind locally by default. Enable a public test tunnel explicitly when needed. | Use a production server and approved HTTPS ingress. Validate Twilio callback signatures. Refuse startup if required configuration is missing. |
-
-Use separate configuration files, secrets, storage paths, and Twilio numbers so test calls and production records stay isolated. Keep voicemail transcription and recording-link SMS disabled in commercial mode until their replacements are approved. Require an explicit setting to start either mode and reject unknown values. Before enabling the commercial phone number, complete the launch checks below and record the clinic’s approval.
+The server applies the same safeguards for every deployment. Use separate credentials, phone numbers, and data directories when running a test instance with synthetic data. See [HIPPA_README.md](HIPPA_README.md) for the required settings and verified safeguards.
 
 ## What needs to change first
 
