@@ -9,7 +9,8 @@ import unicodedata
 
 NAME_HINTS = "Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Omar,Fatima,Khalil"
 BIRTH_DATE_KEYPAD_PROMPT = "Enter two digits for the month, two for the day, and two or four for the year, then press pound."
-BIRTH_DATE_PROMPT = "Please say your date of birth. " + BIRTH_DATE_KEYPAD_PROMPT
+BIRTH_DATE_PROMPT = "Please say your date of birth, pausing briefly between month, day, and year. " + BIRTH_DATE_KEYPAD_PROMPT
+BIRTH_DATE_SPEECH_TIMEOUT = 8
 SMALL_NUMBERS = {
     word: number for number, word in enumerate(
         "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "

@@ -106,12 +106,12 @@ from dateutil import parser as dtparser
 from dateutil.parser import isoparse
 from dateutil.tz import gettz
 from dateutil.tz import gettz as _gettz
-from caller_details import BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, NAME_HINTS, clean_name, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
+from caller_details import BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, BIRTH_DATE_SPEECH_TIMEOUT, NAME_HINTS, clean_name, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
 from clinic_hours import ClinicHours
 from doctor_names import DOCTOR_LIST_HINTS, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors
 from receptionist_config import APP_DIR, load_environment, session_duration_minutes
 from voice_menu import spoken_menu_choice
-from voice_prompts import MENU_HINTS, receptionist_services, spoken_address
+from voice_prompts import MENU_HINTS, receptionist_services, say_slowly, spoken_address
 
 # Load .env from the current directory (or nearest parent)
 load_environment()
@@ -219,6 +219,8 @@ def make_gather(
     action: Optional[str] = "/voice",
     method: str = "POST",
     rewrite_prompt: bool = True,
+    slow_prompt: bool = False,
+    action_on_empty_result: Optional[bool] = None,
 ):
     """
     Build and RETURN a Twilio <Gather> with ENV-driven defaults.
@@ -251,8 +253,13 @@ def make_gather(
             hints=hints,
             language=language,
             bargeIn=barge_in,
+            actionOnEmptyResult=action_on_empty_result,
         )
-        g.say(fallback_response(prompt) if rewrite_prompt else prompt, voice=VOICE)
+        spoken_prompt = fallback_response(prompt) if rewrite_prompt else prompt
+        if slow_prompt:
+            say_slowly(g, spoken_prompt, VOICE)
+        else:
+            g.say(spoken_prompt, voice=VOICE)
         return g
     except Exception as e:
         # Soft fallback: at least speak the prompt so the flow doesn't crash
@@ -834,7 +841,7 @@ def parse_dob_input(speech_text: str, dtmf_digits: str):
 
 
 
-def make_gather_dob(prompt_text: str):
+def make_gather_dob(prompt_text: str = BIRTH_DATE_PROMPT, *, input="speech dtmf"):
     """
     DOB gather that delegates to the shared make_gather helper:
     - Reuses your standard 'can't hear you' behavior (silence re-prompt).
@@ -844,9 +851,8 @@ def make_gather_dob(prompt_text: str):
     """
     month_hints = "january,february,march,april,may,june,july,august,september,october,november,december"
     return make_gather(
-        (
-            f"{prompt_text} {BIRTH_DATE_PROMPT}"
-        ),
+        prompt_text, input=input, speech_timeout=BIRTH_DATE_SPEECH_TIMEOUT,
+        action_on_empty_result=True,
         hints=month_hints, rewrite_prompt=False,
     )
 
@@ -1551,7 +1557,7 @@ def voice():
                 if tries >= 3 or answer in {"no", "neither", "incorrect"}:
                     session.pop("birth_date_options", None)
                     session.pop("birth_date_confirm_tries", None)
-                    resp.append(make_gather_dob("Let's try the full date again."))
+                    resp.append(make_gather_dob("Let's try the full date again. " + BIRTH_DATE_PROMPT))
                     resp.redirect("/voice")
                     return str(resp)
         elif pending:
@@ -1563,7 +1569,7 @@ def voice():
                 if tries >= 3 or dtmf_digits == "2" or answer in {"no", "incorrect"}:
                     session.pop("pending_birth_date", None)
                     session.pop("birth_date_confirm_tries", None)
-                    resp.append(make_gather_dob("Let's try that again."))
+                    resp.append(make_gather_dob("Let's try that again. " + BIRTH_DATE_PROMPT))
                     resp.redirect("/voice")
                     return str(resp)
         else:
@@ -1590,14 +1596,14 @@ def voice():
             resp.append(make_gather(
                 f"Which date is correct? {choices} You can also say the option number.",
                 hints="one,two,three,four,five," + ",".join(option.strftime("%B") for option in options),
-                num_digits=1, rewrite_prompt=False,
+                num_digits=1, rewrite_prompt=False, slow_prompt=True,
             ))
             resp.redirect("/voice")
             return str(resp)
         elif pending:
             resp.append(make_gather(
                 f"I heard {pending:%B} {pending.day}, {pending.year}. Is that right? Say yes or press 1. Say no or press 2.",
-                hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False,
+                hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False, slow_prompt=True,
             ))
             resp.redirect("/voice")
             return str(resp)
@@ -1747,6 +1753,8 @@ def voice():
         return str(resp)
 
     skip_silence = (
+        "collect_dob",
+        "cancel_appt_get_dob",
         "intent",
         "booking",
         "cancel_appointment",
@@ -2133,7 +2141,7 @@ def voice():
 
         # Default: ask DOB (short, clear)
         session_data[call_sid]["stage"] = "collect_dob"
-        gather = make_gather_dob("Thanks.")
+        gather = make_gather_dob("Thanks. " + BIRTH_DATE_PROMPT)
         resp.append(gather)
         return str(resp)
 
@@ -2191,7 +2199,7 @@ def voice():
                 return str(resp)
 
             # Re-prompt (speech+DTMF)
-            g = make_gather(PROMPT_DOB_SHORT, input="speech dtmf")
+            g = make_gather_dob(PROMPT_DOB_SHORT)
             resp.append(g)
             try:
                 resp.redirect(url_for("voice"))
@@ -2216,7 +2224,7 @@ def voice():
                 session_data[call_sid]["retry_dob"] = r
                 debug_print(f"collect_dob: ❌ invalid keypad DOB '{dtmf_digits}' retry={r}")
 
-                g = make_gather(PROMPT_FINAL_DTMF if r >= 3 else PROMPT_REPEAT_FULL,
+                g = make_gather_dob(PROMPT_FINAL_DTMF if r >= 3 else PROMPT_REPEAT_FULL,
                                 input=("dtmf" if r >= 3 else "speech dtmf"))
                 resp.append(g)
                 try:
@@ -2236,10 +2244,9 @@ def voice():
             if parsed is None:
                 r = session_data[call_sid].get("retry_dob", 0) + 1
                 session_data[call_sid]["retry_dob"] = r
-                resp.append(make_gather(
+                resp.append(make_gather_dob(
                     PROMPT_FINAL_DTMF if r >= 3 else PROMPT_REPEAT_FULL,
                     input="dtmf" if r >= 3 else "speech dtmf",
-                    rewrite_prompt=False,
                 ))
                 resp.redirect("/voice")
                 return str(resp)
@@ -2258,7 +2265,7 @@ def voice():
             session_data[call_sid]["retry_dob"] = r
             debug_print(f"collect_dob: ⚠️ Validation error → {e} (retry={r})")
 
-            g = make_gather(PROMPT_FINAL_DTMF if r >= 3 else PROMPT_REPEAT_FULL,
+            g = make_gather_dob(PROMPT_FINAL_DTMF if r >= 3 else PROMPT_REPEAT_FULL,
                             input=("dtmf" if r >= 3 else "speech dtmf"))
             resp.append(g)
             try:
@@ -2546,11 +2553,10 @@ def voice():
             debug_print(f"ask_time_date: 🧩 missing {missing} → collect it before customer_search")
             if not phone_e164:
                 session_data[call_sid]["stage"] = "collect_phone"
-                prompt = "Please say your 10-digit phone number."
+                resp.append(make_gather("Please say your 10-digit phone number."))
             else:
                 session_data[call_sid]["stage"] = "collect_dob"
-                prompt = BIRTH_DATE_PROMPT
-            resp.append(make_gather(prompt))
+                resp.append(make_gather_dob())
             resp.redirect("/voice")
             return str(resp)
 
@@ -2965,7 +2971,7 @@ def voice():
 
         if not customer_dob:
             session_data[call_sid]["stage"] = "collect_dob"
-            resp.append(make_gather(
+            resp.append(make_gather_dob(
                 "Before we confirm, " + BIRTH_DATE_PROMPT
             ))
             return str(resp)
@@ -3278,7 +3284,7 @@ def voice():
         session_data[call_sid]["cancel"]["phone_e164"] = phone_e164
         session_data[call_sid]["stage"] = "cancel_appt_get_dob"
 
-        resp.append(make_gather(
+        resp.append(make_gather_dob(
             "Thanks. " + BIRTH_DATE_PROMPT
         ))
         resp.redirect("/voice")
@@ -3312,7 +3318,7 @@ def voice():
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
-            resp.append(make_gather(DOB_PROMPT))
+            resp.append(make_gather_dob(DOB_PROMPT))
             return str(resp)
 
         session_data[call_sid].pop("silence_cancel_dob", None)
@@ -3327,7 +3333,7 @@ def voice():
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
-            resp.append(make_gather(DOB_PROMPT))
+            resp.append(make_gather_dob(DOB_PROMPT))
             return str(resp)
 
         # --- Store DOB ---
