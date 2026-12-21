@@ -1538,14 +1538,14 @@ def voice():
             resp.append(make_gather(
                 f"Which date is correct? {choices} You can also say the option number.",
                 hints="one,two,three,four,five," + ",".join(option.strftime("%B") for option in options),
-                num_digits=1, rewrite_prompt=False, slow_prompt=True,
+                num_digits=1, rewrite_prompt=False,
             ))
             resp.redirect("/voice")
             return str(resp)
         elif pending:
             resp.append(make_gather(
                 f"I heard {pending:%B} {pending.day}, {pending.year}. Is that right? Say yes or press 1. Say no or press 2.",
-                hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False, slow_prompt=True,
+                hints="yes,no,correct,incorrect", num_digits=1, rewrite_prompt=False,
             ))
             resp.redirect("/voice")
             return str(resp)
