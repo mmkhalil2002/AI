@@ -1573,9 +1573,9 @@ def voice():
         if st == "ask_time_date":
             return ("Please say the appointment time, for example, 'August 15th at 5 AM'.", hints)
         if st == "collect_first_name":
-            return ("Please say your first name.", hints)
+            return ("Please say or spell your first name.", NAME_HINTS)
         if st == "collect_last_name":
-            return ("Please say your last name.", hints)
+            return ("Please say or spell your last name.", NAME_HINTS)
         if st == "collect_address":
             return ("Please say your street address, city, and ZIP. For example, '118 Briar Oak, Murphy, Texas 75094'.", hints)
         if st == "cancel_appointment":
@@ -2626,7 +2626,7 @@ def voice():
             except Exception:
                 app.logger.error("Customer lookup failed during booking")
                 session_data[call_sid]["customer_on_file"] = False
-        return ask_for_customer_name("Before we book, may I have your first name?")
+        return ask_for_customer_name("Before we book, please say or spell your first name.")
 
 
 
@@ -2658,7 +2658,7 @@ def voice():
                 resp.hangup()
                 session_data.pop(call_sid, None)
                 return str(resp)
-            gather = make_gather("I didn’t hear your first name. Please say just your first name.")
+            gather = make_gather("Please say or spell your first name, one letter at a time.", hints=NAME_HINTS, rewrite_prompt=False)
             resp.append(gather)
             try:
                 #from flask import url_for
@@ -2765,7 +2765,7 @@ def voice():
                 _dbg("collect_last_name.hangup_silence_limit")
                 return str(resp)
 
-            gather = make_gather("I didn’t hear your last name. Please say your last name now.")
+            gather = make_gather("Please say or spell your last name, one letter at a time.", hints=NAME_HINTS, rewrite_prompt=False)
             resp.append(gather)
             try:
                 resp.redirect(url_for("voice"))
@@ -2899,7 +2899,7 @@ def voice():
             session.pop("silence_verify_customer_details", None)
         answer = _re.sub(r"[^a-z ]", "", speech_result.lower()).strip()
         if dtmf_digits == "2" or answer in {"no", "nope", "change", "incorrect"}:
-            return ask_for_customer_name("Of course, let's fix that. What is your first name?")
+            return ask_for_customer_name("Of course, let's fix that. Please spell your first name, one letter at a time.")
         if dtmf_digits != "1" and answer not in {"yes", "yeah", "correct", "thats correct"}:
             return str(customer_details_prompt())
 
@@ -3262,7 +3262,7 @@ def voice():
 
     elif stage == "book_appt_confirm":
         if not session_data[call_sid].get("customer_details_verified"):
-            return ask_for_customer_name("Before we book, may I have your first name?")
+            return ask_for_customer_name("Before we book, please say or spell your first name.")
         debug_print("book_appt_confirm: 📍 Stage entered")
 
         # ----------------------------------------------------------------------

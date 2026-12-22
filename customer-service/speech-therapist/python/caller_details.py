@@ -7,7 +7,12 @@ import string
 import unicodedata
 
 
-NAME_HINTS = "Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Omar,Fatima,Khalil"
+NAME_HINTS = (
+    "Alaa,Khalil,Omar,Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Fatima,"
+    "Hassan,Hussein,Yusuf,Mariam,Amira,Samir,Nour,"
+    "Chen,Li,Wang,Zhang,Liu,Wei,Mei,Xiao,Lin,Nguyen,Kim,"
+    "Sato,Suzuki,Tanaka,Yuki,Kenji,Patel,Singh,Garcia,Martinez"
+)
 BIRTH_DATE_KEYPAD_PROMPT = "Enter two digits for the month, two for the day, and two or four for the year, then press pound."
 BIRTH_DATE_PROMPT = "Please say your date of birth, pausing briefly between month, day, and year. " + BIRTH_DATE_KEYPAD_PROMPT
 BIRTH_DATE_SPEECH_TIMEOUT = 8
@@ -145,6 +150,13 @@ def spoken_birth_date_options(speech):
     if options:
         return options
     parts = re.split(r"[\s/.,;:'’-]+", text)
+    # Speech recognition can join the day and year, or split the year into digits.
+    if len(parts) == 2 and re.fullmatch(r"[0-9]{3,4}", parts[1]):
+        parts = [parts[0], parts[1][:-2], parts[1][-2:]]
+    elif len(parts) == 4 and all(re.fullmatch(r"[0-9]", part) for part in parts[2:]):
+        parts = [parts[0], parts[1], parts[2] + parts[3]]
+    elif len(parts) == 2 and re.fullmatch(r"[0-9]{3,4}", parts[0]) and re.fullmatch(r"[0-9]{2}", parts[1]):
+        return compact_birth_date_options("".join(parts))
     if len(parts) == 3 and re.fullmatch(r"[0-9]{1,2}", parts[1]) and re.fullmatch(r"[0-9]{2}", parts[2]):
         month = int(parts[0]) if re.fullmatch(r"[0-9]{1,2}", parts[0]) else MONTH_NUMBERS.get(parts[0].casefold())
         if month:
@@ -180,9 +192,12 @@ def normalize_birth_date(speech):
 
 
 def clean_name(speech):
-    text = unicodedata.normalize("NFC", speech).replace("’", "'")
+    text = unicodedata.normalize("NFC", speech).replace("’", "'").strip()
+    text = re.sub(r"^(?:it's spelled|spelled|i spell it)\s*[:,]?\s+", "", text, flags=re.I)
     text = re.sub(r"^(?:my (?:first |last )?name is|this is|i am|i'm|it is|it's)\s+", "", text, flags=re.I)
     punctuation = "".join(char for char in string.punctuation if char not in "'-")
+    if re.fullmatch(r"[a-z](?:[\s.,-]+[a-z]){1,}[.!?]?", text, re.I):
+        return "".join(char for char in text if char.isalpha()).title()
     parts = text.translate(str.maketrans("", "", punctuation)).split()
     if len(parts) > 1 and all(len(part) == 1 and part.isalpha() for part in parts):
         return "".join(parts).title()
