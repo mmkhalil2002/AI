@@ -191,10 +191,38 @@ def normalize_birth_date(speech):
     return text
 
 
+_LETTER_WORDS = {
+    "ay": "a", "bee": "b", "see": "c", "sea": "c", "dee": "d",
+    "ee": "e", "eff": "f", "gee": "g", "aitch": "h", "haitch": "h",
+    "eye": "i", "jay": "j", "kay": "k", "el": "l", "ell": "l",
+    "em": "m", "en": "n", "oh": "o", "0": "o", "pee": "p",
+    "cue": "q", "are": "r", "ess": "s", "tee": "t", "you": "u",
+    "vee": "v", "ex": "x", "why": "y", "zee": "z", "zed": "z",
+}
+_HINTED_NAMES = {name.casefold() for name in NAME_HINTS.split(",")}
+
+
+def _spelled_name(text):
+    parts = re.split(r"[\s.,–—-]+", text.strip(" .!?,").casefold())
+    if len(parts) < 3:
+        return None
+    letters = [_LETTER_WORDS.get(part, part) for part in parts]
+    if all(len(letter) == 1 and letter.isalpha() for letter in letters):
+        return "".join(letters).title()
+    # The recognizer may join adjacent letters into chunks like "MO H A MED".
+    for joined in ("".join(parts), "".join(letters)):
+        if joined in _HINTED_NAMES:
+            return joined.title()
+    return None
+
+
 def clean_name(speech):
     text = unicodedata.normalize("NFC", speech).replace("’", "'").strip()
     text = re.sub(r"^(?:it's spelled|spelled|i spell it)\s*[:,]?\s+", "", text, flags=re.I)
     text = re.sub(r"^(?:my (?:first |last )?name is|this is|i am|i'm|it is|it's)\s+", "", text, flags=re.I)
+    spelled = _spelled_name(text)
+    if spelled:
+        return spelled
     punctuation = "".join(char for char in string.punctuation if char not in "'-")
     if re.fullmatch(r"[a-z](?:[\s.,-]+[a-z]){1,}[.!?]?", text, re.I):
         return "".join(char for char in text if char.isalpha()).title()

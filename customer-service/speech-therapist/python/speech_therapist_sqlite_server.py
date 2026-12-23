@@ -2674,7 +2674,7 @@ def voice():
         #import string  # ensure available; you already import at top, but safe to re-import
         tokens = clean_name(raw).split()
         first_name = tokens[0] if tokens else ""
-        if not valid_name(first_name, 40):
+        if len(first_name) < 2 or not valid_name(first_name, 40):
             # Soft reprompt (up to 3 attempts)
             r = session_data[call_sid].get("retry_first_name", 0) + 1
             session_data[call_sid]["retry_first_name"] = r
