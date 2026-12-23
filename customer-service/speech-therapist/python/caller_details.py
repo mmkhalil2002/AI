@@ -8,7 +8,7 @@ import unicodedata
 
 
 NAME_HINTS = (
-    "Alaa,Khalil,Omar,Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Fatima,"
+    "Alaa,Khalil,K H A L I L,Omar,Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Fatima,"
     "Hassan,Hussein,Yusuf,Mariam,Amira,Samir,Nour,"
     "Chen,Li,Wang,Zhang,Liu,Wei,Mei,Xiao,Lin,Nguyen,Kim,"
     "Sato,Suzuki,Tanaka,Yuki,Kenji,Patel,Singh,Garcia,Martinez"
@@ -204,12 +204,13 @@ _HINTED_NAMES = {name.casefold() for name in NAME_HINTS.split(",")}
 
 def _spelled_name(text):
     parts = re.split(r"[\s.,–—-]+", text.strip(" .!?,").casefold())
-    if len(parts) < 3:
+    if len(parts) < 2:
         return None
     letters = [_LETTER_WORDS.get(part, part) for part in parts]
-    if all(len(letter) == 1 and letter.isalpha() for letter in letters):
+    if len(parts) >= 3 and all(len(letter) == 1 and letter.isalpha() for letter in letters):
         return "".join(letters).title()
     # The recognizer may join adjacent letters into chunks like "MO H A MED".
+    # A chunk like "IL" can follow spoken letters such as "kay" and "ell".
     for joined in ("".join(parts), "".join(letters)):
         if joined in _HINTED_NAMES:
             return joined.title()
@@ -220,6 +221,7 @@ def clean_name(speech):
     text = unicodedata.normalize("NFC", speech).replace("’", "'").strip()
     text = re.sub(r"^(?:it's spelled|spelled|i spell it)\s*[:,]?\s+", "", text, flags=re.I)
     text = re.sub(r"^(?:my (?:first |last )?name is|this is|i am|i'm|it is|it's)\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:spelled|spelling)[: ,]+", "", text, flags=re.I)
     spelled = _spelled_name(text)
     if spelled:
         return spelled

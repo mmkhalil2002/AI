@@ -2781,7 +2781,7 @@ def voice():
         # ✨ Clean: keep apostrophes and hyphens
         #import string
         cleaned = clean_name(raw)
-        valid = valid_name(cleaned, 60)
+        valid = len(cleaned) >= 2 and valid_name(cleaned, 60)
         _dbg("collect_last_name.validation",
              cleaned_len=len(cleaned), valid=valid)
 
@@ -2798,7 +2798,7 @@ def voice():
                 _dbg("collect_last_name.hangup_invalid_limit")
                 return str(resp)
 
-            gather = make_gather("Sorry, could you say or spell your last name?", hints=NAME_HINTS, rewrite_prompt=False)
+            gather = make_gather("Please spell your full last name, one letter at a time.", hints=NAME_HINTS, rewrite_prompt=False)
             resp.append(gather)
             try:
                 resp.redirect(url_for("voice"))
