@@ -107,7 +107,7 @@ from dateutil.tz import gettz
 from dateutil.tz import gettz as _gettz
 from caller_details import BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, BIRTH_DATE_SPEECH_TIMEOUT, NAME_HINTS, clean_name, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
 from clinic_hours import ClinicHours
-from doctor_names import DOCTOR_LIST_HINTS, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors
+from doctor_names import DOCTOR_LIST_HINTS, doctor_pair_prompt, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors, spoken_doctor_choice
 from receptionist_config import APP_DIR, load_environment, session_duration_minutes
 from voice_menu import spoken_menu_choice
 from voice_prompts import MENU_HINTS, receptionist_services, say_slowly, spoken_address
@@ -1648,7 +1648,7 @@ def voice():
             numDigits=1,
             action="/voice", method="POST", actionOnEmptyResult=True,
             timeout=PAUSE_BETWEEN_DIGITS if cancellation else 8,
-            speechTimeout=SPEECH_INPUT_DURATION if cancellation else 2,
+            speechTimeout=SPEECH_INPUT_DURATION, language="en-US",
             hints=f"{DOCTOR_LIST_HINTS}, {doctor_name_hints(doctor_names)}", bargeIn=True,
         )
         start = session.get("doctor_list_offset", 0) if list_request == "more" else 0
@@ -1659,10 +1659,14 @@ def voice():
         session["doctor_key_choices"] = {str(key): doctor_id for key, doctor_id in enumerate(page, 1)}
         session["doctor_list_offset"] = end
         listing = " ".join(f"For {doctor_map[doctor_id]}, press {key}." for key, doctor_id in session["doctor_key_choices"].items())
-        instruction = f"Say your doctor's {name_type}, or press their number."
+        instruction = f"Say or spell your doctor's {name_type}. You can also say or press their number."
         if end < len(doctor_ids):
             instruction += " Say 'more' for more doctors."
         prompt = f"{preface} {instruction} {listing}".strip()
+        if session.get("retry_booking") and not candidates and not list_request and end == len(doctor_ids):
+            prompt = f"Please say a name or press a number. {listing}"
+        if candidates and len(doctor_names) == 2 and not list_request:
+            prompt = doctor_pair_prompt(doctor_names)
         gather.say(prompt, voice=VOICE)
         resp.append(gather)
         return str(resp)
@@ -1672,6 +1676,9 @@ def voice():
         if dtmf_digits:
             doctor_id = choices.get(dtmf_digits)
             return [doctor_id] if doctor_id else []
+        spoken_id = spoken_doctor_choice(speech, choices)
+        if spoken_id:
+            return [spoken_id]
         candidates = session_data[call_sid].get("doctor_candidates")
         if candidates:
             doctors = {doctor_id: doctor_map[doctor_id] for doctor_id in candidates}
@@ -1978,6 +1985,8 @@ def voice():
             return ask_for_doctor("", list_request=list_request)
         matches = doctor_matches(speech_result)
         if len(matches) > 1:
+            if not session_data[call_sid].get("doctor_candidates"):
+                session_data[call_sid].pop("retry_booking", None)
             session_data[call_sid]["doctor_candidates"] = matches
             session_data[call_sid].pop("doctor_list_offset", None)
             return retry_short_reply(
@@ -3522,6 +3531,8 @@ def voice():
         session_data[call_sid].pop("silence_cancel_doc", None)
         matches = doctor_matches(selected_text)
         if len(matches) > 1:
+            if not session_data[call_sid].get("doctor_candidates"):
+                session_data[call_sid].pop("retry_booking", None)
             session_data[call_sid]["doctor_candidates"] = matches
             session_data[call_sid].pop("doctor_list_offset", None)
         matched_id = matches[0] if len(matches) == 1 else None
