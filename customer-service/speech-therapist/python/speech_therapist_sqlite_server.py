@@ -105,7 +105,7 @@ from dateutil import parser as dtparser
 from dateutil.parser import isoparse
 from dateutil.tz import gettz
 from dateutil.tz import gettz as _gettz
-from caller_details import BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, BIRTH_DATE_SPEECH_TIMEOUT, NAME_HINTS, clean_name, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
+from caller_details import DETAIL_PROMPTS, correction_fields, BIRTH_DATE_KEYPAD_PROMPT, BIRTH_DATE_PROMPT, BIRTH_DATE_SPEECH_TIMEOUT, NAME_HINTS, clean_name, first_name_choices, keypad_birth_date_options, normalize_birth_date, spoken_birth_date_options, valid_name
 from clinic_hours import ClinicHours
 from doctor_names import DOCTOR_LIST_HINTS, doctor_pair_prompt, distinguishing_name, doctor_list_request, doctor_name_hints, matching_doctors, spoken_doctor_choice
 from receptionist_config import APP_DIR, load_environment, session_duration_minutes
@@ -1605,6 +1605,8 @@ def voice():
         session = session_data[call_sid]
         session.pop("customer_details_verified", None)
         customer = session.setdefault("customer", {})
+        session.pop("choosing_detail", None)
+        session.pop("remaining_details", None)
         for field in ("name", "first_name", "last_name", "address"):
             customer.pop(field, None)
         session["stage"] = "collect_first_name"
@@ -1612,8 +1614,28 @@ def voice():
         resp.redirect("/voice")
         return str(resp)
 
+    def ask_for_detail(field):
+        session = session_data[call_sid]
+        session.pop("choosing_detail", None)
+        session.pop("customer_details_verified", None)
+        session.pop("first_name_choices", None)
+        session["stage"] = "collect_" + field
+        hints = NAME_HINTS if field != "address" else None
+        resp.append(make_gather(DETAIL_PROMPTS[field], hints=hints, rewrite_prompt=False))
+        resp.redirect("/voice")
+        return str(resp)
+
     def customer_details_prompt():
-        customer = session_data[call_sid]["customer"]
+        session = session_data[call_sid]
+        customer = session["customer"]
+        remaining = session.pop("remaining_details", ())
+        if remaining:
+            session["remaining_details"] = remaining[1:]
+            return ask_for_detail(remaining[0])
+        for field in DETAIL_PROMPTS:
+            if not str(customer.get(field) or "").strip():
+                return ask_for_detail(field)
+        session["stage"] = "verify_customer_details"
         resp.say(
             f"I heard {customer['first_name']} {customer['last_name']}. "
             f"Your address is {spoken_address(customer['address'])}.",
@@ -1621,8 +1643,8 @@ def voice():
         )
         resp.append(make_gather(
             "Did I get that right? Say yes or press 1. "
-            "To correct your details, say no or press 2.",
-            hints="yes,no,correct,change", num_digits=1, rewrite_prompt=False,
+            "Say any details to correct, like first name and address, or press 2.",
+            hints="yes,no,correct,change,first name,last name,address", num_digits=1, rewrite_prompt=False,
         ))
         resp.redirect("/voice")
         return resp
@@ -1721,6 +1743,8 @@ def voice():
     if stage not in skip_silence:
         if not speech_result and not dtmf_digits:
             session_data.setdefault(call_sid, {})
+            if stage == "collect_first_name":
+                session_data[call_sid].pop("first_name_choices", None)
             key = f"silence_{stage}"
             session_data[call_sid][key] = session_data[call_sid].get(key, 0) + 1
             tries = session_data[call_sid][key]
@@ -2655,6 +2679,25 @@ def voice():
         # ----------------------------------------------------------------------
         session_data.setdefault(call_sid, {}).setdefault("customer", {})
         raw = (speech_result or "").strip()
+        session = session_data[call_sid]
+        pending = session.pop("first_name_choices", None)
+        if pending:
+            answer = dtmf_digits or raw.casefold().rstrip(".!?")
+            if answer in {"1", "one", "first", "option one"}:
+                raw = pending[0]
+            elif answer in {"2", "two", "second", "option two"}:
+                raw = pending[1]
+            else:
+                return ask_for_detail("first_name")
+        else:
+            choices = first_name_choices(raw)
+            if choices:
+                session["first_name_choices"] = choices
+                return listen_for_short_reply(
+                    f"For {', '.join(choices[0].upper())}, say one or press 1. "
+                    f"For {', '.join(choices[1].upper())}, say two or press 2. "
+                    "For another spelling, say neither.", "one,two,neither",
+                )
         debug_print(f"collect_first_name: raw='{raw}'")
 
         # 🔇 Silent mode: nothing heard → re-ask (no hangup until 3 tries)
@@ -2707,6 +2750,8 @@ def voice():
         session_data[call_sid]["stage"] = "collect_last_name"
         # Reset name retry counter on success
         session_data[call_sid].pop("retry_first_name", None)
+        if all(session_data[call_sid]["customer"].get(key) for key in DETAIL_PROMPTS):
+            return str(customer_details_prompt())
         debug_print(f"collect_first_name: ✅ saved first_name='{first_name}' → next=collect_last_name")
 
         gather = make_gather(
@@ -2821,6 +2866,8 @@ def voice():
         session_data[call_sid]["customer"]["last_name"] = cleaned
         session_data[call_sid]["stage"] = "collect_address"
         session_data[call_sid].pop("retry_last_name", None)
+        if all(session_data[call_sid]["customer"].get(key) for key in DETAIL_PROMPTS):
+            return str(customer_details_prompt())
         debug_print(f"collect_last_name: ✅ saved last_name='{cleaned}' → next=collect_address")
         _dbg("collect_last_name.store",
             last_name=cleaned,
@@ -2907,11 +2954,26 @@ def voice():
         else:
             session.pop("silence_verify_customer_details", None)
         answer = _re.sub(r"[^a-z ]", "", speech_result.lower()).strip()
-        if dtmf_digits == "2" or answer in {"no", "nope", "change", "incorrect"}:
-            return ask_for_customer_name("Of course, let's fix that. Please spell your first name, one letter at a time.")
+        choosing = session.get("choosing_detail", False)
+        fields = correction_fields(speech_result.lower().strip(" .!?"), dtmf_digits, choosing)
+        if fields:
+            session["remaining_details"] = fields[1:]
+            return ask_for_detail(fields[0])
+        if choosing or dtmf_digits == "2" or answer in {"no", "nope", "change", "incorrect", "wrong", "not correct"}:
+            session["choosing_detail"] = True
+            resp.append(make_gather(
+                "Which details should I correct? Say any combination, or enter 1 for first name, "
+                "2 for last name, 3 for address, then press pound.",
+                hints="first name,last name,address,first name and address,last name and address,both names,all three",
+                num_digits=3, timeout=3, rewrite_prompt=False,
+            ))
+            resp.redirect("/voice")
+            return str(resp)
         if dtmf_digits != "1" and answer not in {"yes", "yeah", "correct", "thats correct"}:
             return str(customer_details_prompt())
 
+        if not all(str(session["customer"].get(key) or "").strip() for key in DETAIL_PROMPTS):
+            return str(customer_details_prompt())
         session["customer_details_verified"] = True
         if session.get("customer_on_file") or session.get("replacement_id"):
             session["stage"] = "book_appt_confirm"

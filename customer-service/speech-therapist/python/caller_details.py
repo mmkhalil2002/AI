@@ -8,7 +8,7 @@ import unicodedata
 
 
 NAME_HINTS = (
-    "Alaa,Khalil,K H A L I L,Omar,Mohamed,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Fatima,"
+    "Alaa,Khalil,K H A L I L,Omar,Mohamed,M O H A M E D,Mohammed,Muhammad,Mohammad,Ahmed,Ali,Fatima,"
     "Hassan,Hussein,Yusuf,Mariam,Amira,Samir,Nour,"
     "Chen,Li,Wang,Zhang,Liu,Wei,Mei,Xiao,Lin,Nguyen,Kim,"
     "Sato,Suzuki,Tanaka,Yuki,Kenji,Patel,Singh,Garcia,Martinez"
@@ -232,6 +232,48 @@ def clean_name(speech):
     if len(parts) > 1 and all(len(part) == 1 and part.isalpha() for part in parts):
         return "".join(parts).title()
     return " ".join(parts)
+
+
+def first_name_choices(raw):
+    """Suggest a unique one-letter alternative only for explicit spelling."""
+    heard = _spelled_name(raw)
+    if not heard or len(heard) < 4 or heard.casefold() in _HINTED_NAMES:
+        return None
+    alternatives = [name for name in _HINTED_NAMES if name.isalpha()
+                    and len(name) == len(heard)
+                    and sum(a != b for a, b in zip(name, heard.casefold())) == 1]
+    if len(alternatives) == 1:
+        return alternatives[0].title(), heard
+    return None
+
+
+DETAIL_PROMPTS = {
+    "first_name": "Please say or spell your first name.",
+    "last_name": "Please say or spell your last name.",
+    "address": "Please say your full address, including city and ZIP code.",
+}
+
+
+def correction_fields(answer, digit="", choosing=False):
+    """Return selected details once each in the normal collection order."""
+    answer = answer.casefold()
+    if digit:
+        if not choosing or not re.fullmatch("[123]{1,3}", digit):
+            return ()
+        return tuple(field for i, field in enumerate(DETAIL_PROMPTS, 1) if str(i) in digit)
+    if re.search(r"\b(?:all three|everything|all of them)\b", answer) or answer == "all":
+        return tuple(DETAIL_PROMPTS)
+    selected = set()
+    if re.search(r"\b(?:both names|full name|my name)\b", answer):
+        selected.update(("first_name", "last_name"))
+    for field, pattern, number in (
+        ("first_name", r"first|given", "one|1"),
+        ("last_name", r"last|family|surname", "two|2"),
+        ("address", r"address|street|zip|city", "three|3"),
+    ):
+        if re.search(rf"\b(?:{pattern})\b", answer) or (choosing and re.search(rf"\b(?:{number})\b", answer)):
+            selected.add(field)
+    return tuple(field for field in DETAIL_PROMPTS if field in selected)
 
 
 def valid_name(name, maximum):

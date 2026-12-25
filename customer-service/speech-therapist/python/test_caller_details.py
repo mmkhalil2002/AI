@@ -1,9 +1,27 @@
 import unittest
 
-from caller_details import clean_name
+from caller_details import clean_name, first_name_choices, correction_fields
 
 
 class NameTests(unittest.TestCase):
+    def test_select_detail(self):
+        for digit, field in enumerate(("first_name", "last_name", "address"), 1):
+            self.assertEqual(correction_fields("no, my " + field.replace("_", " ")), (field,))
+            self.assertEqual(correction_fields("", str(digit), True), (field,))
+            self.assertEqual(correction_fields("", str(digit)), ())
+        self.assertEqual(correction_fields("first name and address"), ("first_name", "address"))
+        self.assertEqual(correction_fields("two and three", choosing=True), ("last_name", "address"))
+        self.assertEqual(correction_fields("both names"), ("first_name", "last_name"))
+        self.assertEqual(correction_fields("all three"), ("first_name", "last_name", "address"))
+        self.assertEqual(correction_fields("", "313", True), ("first_name", "address"))
+
+    def test_confirm_misheard_vowel(self):
+        raw = "M, o h.  E m, e d."
+        self.assertEqual(clean_name(raw), "Mohemed")
+        self.assertEqual(first_name_choices(raw), ("Mohamed", "Mohemed"))
+        for text in ("M O H A M E D", "Mohemed", "M O H A M M E D", "Z E L I A"):
+            self.assertIsNone(first_name_choices(text))
+
     def test_spelled_last_name(self):
         for transcript in (
             "K H A L I L", "K-H-A-L-I-L", "K.H.A.L.I.L.", "KHA LIL",

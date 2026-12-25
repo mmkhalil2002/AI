@@ -6,7 +6,7 @@ from twilio.twiml.voice_response import Say
 
 ZIP_CODE = re.compile(r"(?<=[\s,])([0-9]{5})(?:-([0-9]{4}))?(?=[.,]?\s*$)")
 DIGIT_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-MENU_HINTS = "book,schedule,cancel,change,reschedule,billing,update card,voicemail,leave a message"
+MENU_HINTS = "book,schedule,appointment,make an appointment,schedule an appointment,book an appointment,cancel,change,reschedule,billing,update card,voicemail,leave a message"
 
 
 def say_slowly(gather, prompt, voice):

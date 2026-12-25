@@ -20,8 +20,12 @@ def spoken_menu_choice(speech):
     if re.search(r"\b(?:dont|do not|didnt|did not|not|never)\b", spoken):
         return ""
 
+    # A short menu reply may contain only the final word of the request.
+    if re.fullmatch(r"(?:(?:an?|and|new|please|shedule|schedule) )*appoint(?:ment|net)s?(?: please)?", spoken):
+        return "1"
+
     # Generic verbs need an appointment or visit nearby to express booking intent.
-    appointment = r"\b(?:appoint\w*|visit|session|time slot|reservations?)\b"
+    appointment = r"\b(?:appoint\w*|appontment|visit|session|time slot|reservations?)\b"
     choices = {
         choice for choice, pattern in MENU_CHOICES.items()
         if re.search(pattern, spoken)
