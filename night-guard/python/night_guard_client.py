@@ -308,7 +308,8 @@ class Window(QMainWindow):
         connection_bar.addWidget(QLabel('Server IP / URL:'))
         self.default_url = (settings.get('SERVER_URL') or '').strip() or 'http://127.0.0.1:14095'
         self.server_address = QLineEdit(self.default_url)
-        self.server_address.setPlaceholderText('192.168.1.100:14095')
+        self.server_address.setToolTip('Leave blank for client.env defaults, or enter an IP, :port, or both.')
+        self.server_address.setPlaceholderText('192.168.1.100')
         self.server_address.setAccessibleName('Server IP or URL')
         self.server_address.setToolTip('Enter a server address, then press Enter to connect.')
         self.server_address.textChanged.connect(self.fit_address_field)
@@ -491,7 +492,7 @@ class Window(QMainWindow):
         self.set_connection_button('idle')
 
     def connect_server(self):
-        """Connect asynchronously; a bare IP uses the configured/default video port."""
+        """Fill omitted host and port values from client.env."""
         # Stop old readers without blocking the GUI while their requests time out.
         if self.network is not None:
             self.network.stop.set()
@@ -503,6 +504,14 @@ class Window(QMainWindow):
         self.sync_zoom_views()
         try:
             address = self.server_address.text().strip() or self.default_url
+            if address.isdecimal() or address.startswith(':'):
+                default = urlparse(self.default_url)
+                if not default.hostname:
+                    raise ValueError('Set SERVER_URL in client.env to a full server URL')
+                hostname = default.hostname
+                if ':' in hostname:
+                    hostname = f'[{hostname}]'
+                address = f'{default.scheme}://{hostname}:{address.removeprefix(":")}'
             explicit_scheme = '://' in address
             parsed = urlparse(address if explicit_scheme else 'http://' + address)
             if (parsed.scheme not in ('http', 'https') or not parsed.hostname
@@ -513,9 +522,9 @@ class Window(QMainWindow):
             if port is not None and not 1 <= port <= 65535:
                 raise ValueError('Server port must be from 1 to 65535')
             host = f'[{parsed.hostname}]' if ':' in parsed.hostname else parsed.hostname
-            if not explicit_scheme and port is None:
+            if port is None:
                 port = self.default_port
-            url = f'{parsed.scheme}://{host}' + (f':{port}' if port is not None else '')
+            url = f'{parsed.scheme}://{host}:{port}'
         except ValueError as exc:
             self.status.setText(str(exc))
             self.set_connection_button('failed')
