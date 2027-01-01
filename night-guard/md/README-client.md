@@ -37,7 +37,7 @@ The address field sizes itself to fit the address. The default **Connect** butto
 +----------+----------------------------+----------------------------+
 ```
 
-Set `CAMERA_COUNT` to 1–4 in both `client.env` and `server.env`. The client displays the first positions in order: FRONT, BACK, LEFT SIDE, RIGHT SIDE. With `CAMERA_COUNT=2`, the main view and zoom controls show only Front and Back. If the client displays a position the server has disabled, it shows **Not configured**. A disconnected camera displays **Camera offline**.
+Set `CAMERA_COUNT` to 1–4 in both `client.env` and `.env.camera`. The client displays the first positions in order: FRONT, BACK, LEFT SIDE, RIGHT SIDE. With `CAMERA_COUNT=2`, the main view and zoom controls show only Front and Back. If the client displays a position the server has disabled, it shows **Not configured**. A disconnected camera displays **Camera offline**.
 
 ## Camera zoom
 

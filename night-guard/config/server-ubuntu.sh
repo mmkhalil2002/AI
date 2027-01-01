@@ -1,4 +1,227 @@
 #!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+units=(night_guard_control_server.service night_guard_camera_server.service)
+
+usage() {
+    cat <<'HELP'
+Night Guard - camera and control servers
+Usage: bash config/server-ubuntu.sh -command
+  -install     Install, enable and start both services
+  -start       Start both services, installing if needed
+  -stop        Stop both servers
+  -restart     Restart both services and reread settings
+  -status      Show both service states
+  -update      Upgrade dependencies and reinstall both services
+  -uninstall   Remove both services and firewall rules, keep settings
+  -debug       Open camera diagnostics (optional video port)
+  -help        Show this list without changing anything
+HELP
+}
+
+write_unit() {
+    local role=$1 groups=$2
+    local unit="night_guard_${role}_server.service"
+    local environment=''
+    if [[ $role == control ]]; then
+        environment='EnvironmentFile=-/etc/night-guard-control.env'
+    fi
+    cat > "$unit_file" <<UNIT
+[Unit]
+Description=Night Guard $role server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=$service_user
+SupplementaryGroups=$groups
+$environment
+ExecStart=:/usr/bin/python3 -u "${unit_root}/python/night_guard_${role}_server.py"
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    sudo install -m 0644 "$unit_file" "/etc/systemd/system/$unit"
+}
+
+install_servers() {
+    if (( EUID == 0 )); then
+        echo 'Run as the robot user without sudo.' >&2
+        exit 1
+    fi
+    local upgrade=() control_groups='' mode
+    if [[ $1 == update ]]; then upgrade=(--upgrade); fi
+    for file in .env.control night_guard_camera_server.py night_guard_control_server.py; do
+        [[ -r "$root/python/$file" ]] || { echo "Missing python/$file" >&2; exit 1; }
+    done
+    sudo apt-get update
+    sudo apt-get install -y python3 python3-pip ufw v4l-utils libgl1 libglib2.0-0t64
+    python3 "$root/config/generate_requirements.py" server
+    python3 -m pip install --user --break-system-packages "${upgrade[@]}" -r "$root/requirements-server.txt" -r "$root/requirements-control.txt"
+    mode=$(python3 -c 'from dotenv import dotenv_values; import sys; print(dotenv_values(sys.argv[1])["MODE"])' "$root/python/.env.control")
+    case "$mode" in
+        hardware)
+            sudo apt-get install -y python3-lgpio
+            for group in gpio i2c; do
+                getent group "$group" >/dev/null || { echo "Missing device group $group" >&2; exit 1; }
+            done
+            control_groups='gpio i2c' ;;
+        simulation) ;;
+        *) echo "Invalid control MODE: $mode" >&2; exit 1 ;;
+    esac
+    configure_video
+    if [[ $root == *$'\n'* || $root == *$'\r'* ]]; then
+        echo 'The project path must fit on one line.' >&2
+        exit 1
+    fi
+    unit_root=${root//\\/\\\\}
+    unit_root=${unit_root//\"/\\\"}
+    unit_root=${unit_root//%/%%}
+    service_user=${SUDO_USER:-$(id -un)}
+    unit_file="$(mktemp)"
+    trap 'rm -f -- "$unit_file"' EXIT
+    write_unit camera video
+    write_unit control "$control_groups"
+    sudo systemctl daemon-reload
+    if [[ -e /etc/systemd/system/night-guard-server.service ]]; then
+        sudo systemctl disable --now night-guard-server.service
+    fi
+    sudo systemctl enable "${units[@]}"
+    sudo systemctl restart "${units[@]}"
+}
+
+configure_video() {
+python3 - "$root/python/.env.camera" <<'PYTHON'
+import sys
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+path = Path(sys.argv[1])
+defaults = """CAMERA_COUNT=2
+FRONT_CAMERA=auto
+BACK_CAMERA=auto
+LEFT_CAMERA=auto
+RIGHT_CAMERA=auto
+# Use positive dimensions supported by all enabled cameras, e.g. 640x480 or 1280x720.
+# Ubuntu only: set WIDTH=0 and HEIGHT=0 together to select the lowest common resolution.
+WIDTH=640
+HEIGHT=480
+# Requested frame rate: 1-120 FPS. Choose a rate supported by your cameras, e.g. 10, 15, or 30.
+FPS=10
+# MJPEG (or MJPG) requests compressed capture. AUTO uses automatic format selection.
+VIDEO_FORMAT=MJPEG
+JPEG_QUALITY=80
+SERVER_HOST=127.0.0.1
+SERVER_PORT=14095
+"""
+try:
+    with path.open("x", encoding="utf-8") as config:
+        config.write(defaults)
+except FileExistsError:
+    pass
+
+try:
+    settings = dotenv_values(path)
+    port = int(settings.get("SERVER_PORT", 14095))
+    if not 1 <= port <= 65535:
+        raise ValueError("Port must be from 1 to 65535")
+except (TypeError, ValueError) as exc:
+    sys.exit(f"{path.name}: {exc}")
+PYTHON
+python3 "$root/config/firewall.py" apply server
+ufw_status="$(sudo ufw status)"
+if [[ $ufw_status == 'Status: inactive'* ]]; then
+    echo 'UFW is inactive. The rule is saved and will apply when UFW is enabled.'
+fi
+echo "Night Guard server setup complete."
+}
+
+stop_manual_servers() {
+    local server
+    for server in "$root/python/night_guard_control_server.py" "$root/python/night_guard_camera_server.py"; do
+sudo python3 - "$server" <<'PYTHON'
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import sys
+
+target = Path(sys.argv[1]).resolve()
+for process in Path("/proc").iterdir():
+    if not process.name.isdecimal():
+        continue
+    try:
+        pid = int(process.name)
+        executable = (process / "exe").resolve(strict=True)
+        if not re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", executable.name):
+            continue
+        arguments = (process / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+        for argument in arguments[1:]:
+            if argument.startswith((b"-c", b"-m")):
+                break
+            if argument.startswith(b"-"):
+                continue
+            script = process / "cwd" / os.fsdecode(argument)
+            if script.resolve() == target:
+                fd = os.pidfd_open(pid)
+                try:
+                    # Recheck after opening the descriptor in case the PID was reused.
+                    if (process / "cmdline").read_bytes().rstrip(b"\0").split(b"\0") != arguments:
+                        break
+                    print(f"Stopping manually launched Night Guard server (PID {pid}).", flush=True)
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+                    wait = select.poll()
+                    wait.register(fd, select.POLLIN)
+                    if not wait.poll(15000):
+                        sys.exit(f"Night Guard server PID {pid} did not exit within 15 seconds.")
+                finally:
+                    os.close(fd)
+            break
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        continue
+PYTHON
+    done
+}
+
+uninstall_servers() {
+    local unit
+    for unit in "${units[@]}"; do
+        if [[ -e /etc/systemd/system/$unit || -L /etc/systemd/system/$unit ]]; then
+            sudo systemctl disable --now "$unit"
+            sudo rm -- "/etc/systemd/system/$unit"
+        fi
+    done
+    sudo systemctl daemon-reload
+    python3 "$root/config/firewall.py" remove server
+}
+
+action=${1:-help}
+action=${action#--}
+action=${action#-}
+if (( $# > 1 )) && [[ $action != debug ]]; then usage >&2; exit 2; fi
+case "$action" in
+    install|update) install_servers "$action" ;;
+    start)
+        if systemctl cat "${units[0]}" >/dev/null 2>&1 && systemctl cat "${units[1]}" >/dev/null 2>&1; then
+            sudo systemctl start "${units[@]}"
+        else
+            install_servers install
+        fi ;;
+    restart) sudo systemctl restart "${units[@]}" ;;
+    stop) sudo systemctl stop "${units[@]}"; stop_manual_servers ;;
+    status) systemctl --no-pager status "${units[@]}" ;;
+    uninstall) uninstall_servers ;;
+    debug) shift; set +e ;;
+    help|h) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [[ $action != debug ]]; then exit 0; fi
+
 # Read-only camera and server diagnostics. Run as the account that starts Night Guard.
 set -uo pipefail
 shopt -s nullglob
@@ -8,7 +231,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 unit=night_guard_camera_server.service
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    echo 'Usage: bash config/debug-camera-server-ubuntu.sh [video-port]'
+    echo 'Usage: bash config/server-ubuntu.sh -debug [video-port]'
     echo 'Interactive camera diagnostics; select a question or the full report.'
     exit 0
 fi
@@ -21,7 +244,7 @@ fi
 # the .env file as shell code. A positional port overrides it for a server run with -p.
 port=${1:-}
 if [[ -z $port ]] && command -v python3 >/dev/null; then
-    port="$(python3 -c 'import sys; from dotenv import dotenv_values; print(dotenv_values(sys.argv[1]).get("SERVER_PORT") or 14095)' "$root/python/server.env" 2>/dev/null)"
+    port="$(python3 -c 'import sys; from dotenv import dotenv_values; print(dotenv_values(sys.argv[1]).get("SERVER_PORT") or 14095)' "$root/python/.env.camera" 2>/dev/null)"
 fi
 port=${port:-14095}
 if [[ $# -gt 1 || ! $port =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
@@ -274,7 +497,7 @@ config_check() {
     python3 - "$root" <<'PYCFG'
 import pathlib,sys,re
 root=pathlib.Path(sys.argv[1]); found=False
-for name in ('python/server.env','python/.env','config/server.env','config/.env'):
+for name in ('python/.env.camera','python/.env','config/.env.camera','config/.env'):
  p=root/name
  if not p.is_file(): continue
  found=True; print(p)
@@ -326,7 +549,7 @@ check() {
 }
 questions=(Exit 'Are USB cameras detected?' 'Which cameras are open and who owns them?' 'Which cameras generate video frames?' 'Are cameras connected to Night Guard?' 'Is the server running?' 'Why can the Windows client not connect?' 'Run all quick checks' 'Full original diagnostic report' 'Which USB devices are attached?' 'Are cameras sharing USB bandwidth?' 'Which nodes support video capture?' 'Which resolutions and formats are supported?' 'What format and FPS are configured?' 'What are the stable camera device names?' 'Does my account have camera permissions?' 'Are there USB bandwidth errors?' 'Are there USB resets or disconnects?' 'Are there power or overcurrent warnings?' 'Are camera kernel modules loaded?' 'Is the systemd service healthy?' 'What are the recent server logs?' 'Are there server warnings or errors?' 'Does the service start at boot?' 'Which server processes are running?' 'Which address and port are listening?' 'Does local HTTP respond and how fast?' 'What are the network interfaces and IPs?' 'What are the network routes?' 'Are remote TCP clients connected?' 'Is UFW blocking connections?' 'Can Ubuntu ping the Windows client?' 'How do I test connectivity from Windows?' 'What camera and server settings are configured?' 'Are CPU RAM or disk overloaded?' 'Is the Pi hot or throttled?' 'Are required diagnostic tools installed?' 'Save a diagnostic report to a file' 'Run extended non-capture diagnostics')
 while true; do
-    printf '\n========== NIGHT GUARD CAMERA DEBUG ==========' 
+    printf '\n========== NIGHT GUARD CAMERA DEBUG =========='
     for ((i=1;i<${#questions[@]};i++)); do printf '\n%2d. %s' "$i" "${questions[i]}"; done
     printf '\n 0. Exit\n'
     read -r -p 'Select an option: ' choice || break

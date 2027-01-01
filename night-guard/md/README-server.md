@@ -11,7 +11,7 @@ The server captures live video from one to four USB cameras on Ubuntu 24.04 or W
 
 ## Setup and startup
 
-See the [config scripts README](../config/README.md) for supported setup and launch commands. Configure camera mapping and resolution in `python/server.env` before starting the server. The server reads that file beside its Python script. `-v` sets logging verbosity (0 for errors, 1 for info, 2 for debug), `-p` overrides the HTTP port, and `-c` sets the reserved control port value.
+See the [config scripts README](../config/README.md) for supported setup and launch commands. Configure camera mapping and resolution in `python/.env.camera` before starting the server. The server reads that file beside its Python script. `-v` sets logging verbosity (0 for errors, 1 for info, 2 for debug), `-p` overrides the HTTP port.
 
 ## Server configuration
 
@@ -32,10 +32,9 @@ JPEG_QUALITY=80
 
 SERVER_HOST=127.0.0.1
 SERVER_PORT=14095
-CONTROL_PORT=14098
 ```
 
-Both platforms accept `auto` and prefer external USB cameras when detected. Discovery assigns available cameras in device identifier order. To pin a physical camera to a panel, run a preview script with `--list-cameras`, then use the Windows `dshow:` identifier or Ubuntu `/dev/v4l/by-id/` or `/dev/v4l/by-path/` link in that panel's setting. Explicit Windows indices and Ubuntu `/dev/video*` paths are also supported. Restart the server to assign cameras to positions that had no detected device at startup.
+Both platforms accept `auto` and prefer external USB cameras when detected. Discovery assigns available cameras in device identifier order. To pin a physical camera to a panel, run the camera server with `--list-cameras`, then use the Windows `dshow:` identifier or Ubuntu `/dev/v4l/by-id/` or `/dev/v4l/by-path/` link in that panel's setting. Explicit Windows indices and Ubuntu `/dev/video*` paths are also supported. Restart the server to assign cameras to positions that had no detected device at startup.
 
 For a **Windows server**, set `WIDTH` and `HEIGHT` to positive values supported by your cameras.
 
@@ -43,7 +42,20 @@ The server defaults to 640×480 at 10 FPS and requests MJPEG. Set `VIDEO_FORMAT=
 
 `SERVER_HOST=127.0.0.1` allows connections only from the server machine. For a GUI on a different computer, bind the server to a suitable LAN interface or set `SERVER_HOST=0.0.0.0`, then restrict firewall access to trusted LAN clients. Do not expose the stream publicly.
 
-`CONTROL_PORT` is reserved for future functionality; the current design does **not** open a listener on that port.
+See the [control server guide](README-control-server.md) for motion commands on TCP 14098.
+
+### Local camera diagnostics
+
+Run these commands from the project root. On Windows use `py -3.12` in place of `python3`. Stop the camera service before previewing devices it already uses.
+
+```bash
+python3 python/night_guard_camera_server.py --list-cameras
+python3 python/night_guard_camera_server.py --preview 2
+python3 python/night_guard_camera_server.py --preview 4 --sequential
+python3 python/night_guard_camera_server.py --preview 2 /dev/video0 /dev/video2
+```
+
+Choose a preview count from 1 through 4. Press Q or Esc to exit. With no diagnostic flags the same file starts the video server.
 
 ### Find Ubuntu camera devices
 
@@ -75,7 +87,7 @@ On Linux, set both values to zero to query enabled cameras with `v4l2-ctl` and a
 
 ## Troubleshooting
 
-- **No cameras detected:** Check USB connections, `v4l2-ctl --list-devices`, permissions, and the camera paths in `server.env`.
+- **No cameras detected:** Check USB connections, `v4l2-ctl --list-devices`, permissions, and the camera paths in `.env.camera`.
 - **Wrong camera shown:** Confirm the mapping of physical cameras to `/dev/video*` nodes or Windows camera indices.
 - **One camera disconnected:** Other streams continue while the affected camera reports offline and retries automatically.
 - **Slow video:** Request a smaller supported resolution by setting positive `WIDTH` and `HEIGHT` values, or reduce `FPS` or `JPEG_QUALITY`. Verify available USB bandwidth and LAN performance. Both dimensions set to zero select the lowest common supported resolution across enabled cameras on Linux.

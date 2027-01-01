@@ -18,7 +18,6 @@ import cv2
 import numpy as np
 import requests
 import night_guard_camera_server as server
-from camera_modes import configure_resolution, Mode
 
 
 def eventually(predicate, timeout=5):
@@ -74,8 +73,8 @@ def main():
             stop = threading.Event()
             cameras = {name: server.Camera(name, index, index < count,
                        (0, 0, 15, 80), stop) for index, (name, _) in enumerate(server.POSITIONS)}
-            with patch('camera_modes.read_modes', return_value={Mode((64, 64, 1), (48, 48, 1), 'MJPG')}):
-                assert configure_resolution(cameras, (0, 0, 15, 80)) == (64, 48)
+            with patch.object(server, 'read_modes', return_value={server.Mode((64, 64, 1), (48, 48, 1), 'MJPG')}):
+                assert server.configure_resolution(cameras, (0, 0, 15, 80)) == (64, 48)
             for camera in cameras.values():
                 camera.start()
             try:

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
-import camera_modes as modes
+import night_guard_camera_server as modes
 
 
 def discrete(*sizes):
